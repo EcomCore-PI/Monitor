@@ -30,15 +30,37 @@ const SERVIDORES_POR_ROTA = {
     'financeiro.html': 5
 };
 
-// Impede que o Gestor acesse telas individuais de hardware pela URL
-if (cargoAtivo === 'gestor') {
-    const caminho = window.location.pathname.toLowerCase();
-    const permitido = caminho === '/' || caminho.endsWith('/index.html') || caminho.endsWith('/financeiro.html');
-
-    if (!permitido) {
-        window.location.replace('/index.html');
+function obterRotaIndividualAnalista() {
+    const nome = (sessionStorage.getItem('NOME_USUARIO') || '').trim().toLowerCase();
+    if (nome.includes('joão') || nome.includes('joao')) {
+        return '/Individuais/Jo%C3%A3o-Miguel/memoria.html?servidor=3';
     }
+    if (nome.includes('ana')) {
+        return '/Individuais/Ana-Clara/disco.html?servidor=4';
+    }
+    if (nome.includes('matheus')) {
+        return '/Individuais/Matheus/rede.html?servidor=1';
+    }
+    return '/Individuais/Marco/cpu.html?servidor=6';
 }
+
+// Controle de acesso por perfil na URL
+(function protegerRotasPorCargo() {
+    const caminho = window.location.pathname.toLowerCase();
+    const ehDashboardGeral = caminho === '/' || caminho.endsWith('/index.html');
+
+    if (cargoAtivo === 'gestor') {
+        const permitidoGestor = ehDashboardGeral || caminho.endsWith('/financeiro.html');
+        if (!permitidoGestor) {
+            window.location.replace('/index.html');
+        }
+    } else if (cargoAtivo === 'analista') {
+        // Analista não acessa a Dashboard Geral (index.html)
+        if (ehDashboardGeral) {
+            window.location.replace(obterRotaIndividualAnalista());
+        }
+    }
+})();
 
 function executarLogout() {
     sessionStorage.clear();
@@ -64,6 +86,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const texto = item.textContent.toLowerCase();
         let destino = null;
         let restritoAnalista = false;
+        let restritoGestor = false;
 
         if (texto.includes('cpu')) {
             destino = '/Individuais/Marco/cpu.html?servidor=6';
@@ -81,10 +104,17 @@ document.addEventListener('DOMContentLoaded', () => {
             destino = '/Individuais/Isabelle/financeiro.html?servidor=5';
         } else if (texto.includes('dashboard')) {
             destino = '/index.html';
+            restritoGestor = true;
         }
 
-        // Oculta os itens individuais do menu quando o perfil for Gestor
+        // Gestor vê apenas Dashboard Geral e Financeiro
         if (cargoAtivo === 'gestor' && restritoAnalista) {
+            item.style.display = 'none';
+            return;
+        }
+
+        // Analista vê apenas as dashboards individuais (oculta Dashboard Geral)
+        if (cargoAtivo === 'analista' && restritoGestor) {
             item.style.display = 'none';
             return;
         }
