@@ -82,6 +82,15 @@ RECURSOS = {
 }
 RECURSOS_OBRIGATORIOS = {"CPU", "RAM", "Disco"}
 
+RECURSOS_PERCENTUAIS = RECURSOS_OBRIGATORIOS
+RECURSOS_COM_ALERTA = RECURSOS_OBRIGATORIOS
+NOMES_RECURSOS_SQL = ", ".join(f"'{nome}'" for nome in RECURSOS)
+
+# Métricas detalhadas de CPU (Individuais/Marco): o monitor_cpu já grava as capturas.
+# Aqui elas só passam pela discretização (normal / ATENCAO / CRITICO) e alertam no Slack.
+METRICAS_CPU_DETALHADA = ("cpu_user", "cpu_iowait", "cpu_steal", "load_1min")
+
+
 # ---------------------------------------------------------------------------
 # Tipo de monitoramento desta instância.
 # Cada instância coleta apenas o componente do TIPO_MONITOR:
@@ -109,12 +118,9 @@ COLETAR = COLETAR and bool(RECURSOS_ATIVOS)
 # Coleta na máquina onde este programa está rodando
 # ---------------------------------------------------------------------------
 def coletar_metricas_rede_instancia():
-    caminho_jar = os.environ.get("NETWORK_MONITOR_JAR")
-    caminho_classes = os.environ.get("NETWORK_MONITOR_CLASS_PATH")
-    if caminho_jar:
-        comando_java = ["java", "-jar", caminho_jar]
-    elif caminho_classes:
-        comando_java = ["java", "-cp", caminho_classes, "NetworkMonitor"]
+    caminho_java = os.environ.get("NETWORK_MONITOR_CLASS_PATH")
+    if caminho_java:
+        comando_java = ["java", "-cp", caminho_java, "NetworkMonitor"]
     else:
         caminho_fonte = os.path.join(PASTA_ATUAL, "Individuais", "Matheus", "NetworkMonitor.java")
         comando_java = ["java", caminho_fonte]
@@ -139,7 +145,7 @@ def coletar_dados():
         dados["disco_percent"] = float(psutil.disk_usage(caminho_disco).percent)
 
     if "Rede Recebida" in RECURSOS_ATIVOS or "Rede Enviada" in RECURSOS_ATIVOS:
-        # Contadores de rede medidos pelo coletor Java nesta instância.
+        # Contadores de rede coletados pelo NetworkMonitor.java nesta instância.
         rede = coletar_metricas_rede_instancia()
         dados["rede_recebida_mib"] = rede["bytes_recebidos"] / (1024 ** 2)
         dados["rede_enviada_mib"] = rede["bytes_enviados"] / (1024 ** 2)
@@ -278,6 +284,97 @@ def preparar_especificacoes():
         conexao.close()
 
 
+def verificar_alertas_cpu_detalhada():
+    """Discretiza as últimas capturas das métricas detalhadas de CPU e gera alertas.
+
+    Não grava capturas (isso é do monitor_cpu). Compara o nível da última captura
+    com o da anterior e, se mudou para ATENCAO ou CRITICO, grava em alerta e devolve
+    a mensagem para o Slack. Não repete alerta para a mesma captura.
+    """
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+
+    try:
+        cursor = conexao.cursor(dictionary=True)
+        nomes = ", ".join(f"'{nome}'" for nome in METRICAS_CPU_DETALHADA)
+        cursor.execute(
+            """
+            SELECT et.id AS especificacao_id, tc.nome AS tipo, tc.unidade_medida,
+                   m.limite_atencao, m.limite_critico
+            FROM especificacao_tecnica et
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+            JOIN metrica m ON m.id = et.fk_metrica
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND tc.nome IN (__NOMES__)
+            """.replace("__NOMES__", nomes),
+            (ID_SERVIDOR,),
+        )
+        especificacoes = cursor.fetchall()
+        slack_ativo = slack_habilitado(cursor)
+        alertas_novos = []
+
+        for espec in especificacoes:
+            limites = {
+                "limite_atencao": float(espec["limite_atencao"]),
+                "limite_critico": float(espec["limite_critico"]),
+            }
+            cursor.execute(
+                """
+                SELECT id, valor FROM captura
+                WHERE fk_especificacao_tecnica = %s
+                ORDER BY horario DESC, id DESC
+                LIMIT 2
+                """,
+                (espec["especificacao_id"],),
+            )
+            leituras = cursor.fetchall()
+            if not leituras:
+                continue
+
+            atual = leituras[0]
+            nivel_atual = calcular_nivel(float(atual["valor"]), limites)
+            nivel_anterior = (
+                calcular_nivel(float(leituras[1]["valor"]), limites)
+                if len(leituras) > 1 else None
+            )
+            if nivel_atual is None or nivel_atual == nivel_anterior:
+                continue
+
+            cursor.execute(
+                "SELECT id FROM alerta WHERE fk_captura = %s LIMIT 1", (atual["id"],)
+            )
+            if cursor.fetchone() is not None:
+                continue
+
+            cursor.execute(
+                "INSERT INTO alerta (fk_captura, nivel, data) VALUES (%s, %s, NOW())",
+                (atual["id"], nivel_atual),
+            )
+            alertas_novos.append({
+                "tipo": espec["tipo"],
+                "nivel": nivel_atual,
+                "valor": float(atual["valor"]),
+                "unidade": espec["unidade_medida"] or ("" if espec["tipo"] == "load_1min" else "%"),
+                "limite": (
+                    limites["limite_critico"] if nivel_atual == "CRITICO"
+                    else limites["limite_atencao"]
+                ),
+            })
+
+        conexao.commit()
+        return alertas_novos if slack_ativo else []
+
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
 def carregar_especificacoes(cursor):
     cursor.execute(
         """
@@ -295,7 +392,7 @@ def carregar_especificacoes(cursor):
         JOIN metrica m ON m.id = et.fk_metrica
         WHERE et.fk_servidor = %s
           AND et.ativo = 1
-          AND tc.nome IN ('CPU', 'RAM', 'Disco', 'Rede Recebida', 'Rede Enviada')
+          AND tc.nome IN (__NOMES__)
         ORDER BY
             CASE
                 WHEN tc.nome = 'RAM' AND c.descricao = 'Uso de RAM (%)' THEN 0
@@ -303,7 +400,7 @@ def carregar_especificacoes(cursor):
                 ELSE 1
             END,
             et.id
-        """,
+        """.replace("__NOMES__", NOMES_RECURSOS_SQL),
         (ID_SERVIDOR,),
     )
 
@@ -398,12 +495,12 @@ def gravar_capturas(dados):
             valor = dados.get(campo)
             if not isinstance(valor, (int, float)) or valor < 0:
                 continue
-            if tipo in RECURSOS_OBRIGATORIOS and valor > 100:
+            if tipo in RECURSOS_PERCENTUAIS and valor > 100:
                 continue
 
             especificacao = especificacoes[tipo]
             nivel_anterior = None
-            if tipo in RECURSOS_OBRIGATORIOS:
+            if tipo in RECURSOS_COM_ALERTA:
                 cursor.execute(
                     """
                     SELECT cap.valor
@@ -431,7 +528,7 @@ def gravar_capturas(dados):
 
             nivel_atual = (
                 calcular_nivel(float(valor), especificacao)
-                if tipo in RECURSOS_OBRIGATORIOS else None
+                if tipo in RECURSOS_COM_ALERTA else None
             )
             if nivel_atual is not None and nivel_atual != nivel_anterior:
                 cursor.execute(
@@ -478,6 +575,11 @@ def loop_gravacao():
             # somente para o componente monitorado por esta instância.
             if "CPU" in RECURSOS_ATIVOS:
                 gravar_metricas_cpu(CONFIG_BANCO, ID_SERVIDOR)
+                try:
+                    for alerta in verificar_alertas_cpu_detalhada():
+                        enviar_slack(alerta)
+                except Exception as erro:
+                    print(f"[ERRO] Alertas das métricas de CPU falharam: {erro}")
             if "RAM" in RECURSOS_ATIVOS:
                 monitor_memoria.gravar_metricas_memoria(CONFIG_BANCO, ID_SERVIDOR)
             if "Disco" in RECURSOS_ATIVOS:
@@ -581,11 +683,11 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             WHERE s.id = %s
-              AND (%s IS NULL OR tc.nome LIKE %s)
+              AND (%s IS NULL OR tc.nome LIKE %s OR (%s = 'CPU' AND tc.nome = 'load_1min'))
             ORDER BY a.data DESC, a.id DESC
             LIMIT %s
             """,
-            (id_servidor, recurso, f"{recurso}%" if recurso == "Rede" else recurso, LIMITE_ALERTAS),
+            (id_servidor, recurso, f"{recurso}%" if recurso in ("Rede", "CPU") else recurso, recurso, LIMITE_ALERTAS),
         )
 
         alertas = []
