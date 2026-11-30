@@ -68,9 +68,9 @@ def coletar_pressao_memoria(dados_ram=None):
 
     if dados_ram:
         uso_pct = float(dados_ram.get("ram_percentual", memoria.percent))
-        disponivel_gb = float(dados_ram.get("ram_disponivel_gb", memoria.available / gb))
         total_gb = float(dados_ram.get("ram_total_gb", memoria.total / gb))
-        disponivel_pct = disponivel_gb / total_gb * 100 if total_gb else 0
+        disponivel_pct = max(0.0, min(100.0, 100.0 - uso_pct))
+        disponivel_gb = total_gb * disponivel_pct / 100
     else:
         uso_pct = float(memoria.percent)
         disponivel_gb = memoria.available / gb
@@ -123,6 +123,7 @@ def coletar_pressao_memoria(dados_ram=None):
         "descricao": descricoes[nivel] + (" Paginação ativa." if paginacao_ativa else ""),
         "ram_percentual": round(uso_pct, 1),
         "ram_disponivel_gb": round(disponivel_gb, 2),
+        "ram_disponivel_percentual": round(disponivel_pct, 1),
         "ram_total_gb": round(total_gb, 2),
         "swap_percentual": round(usada_swap / total_swap * 100, 1) if total_swap else None,
         "swap_usada_gb": round(usada_swap / gb, 2),

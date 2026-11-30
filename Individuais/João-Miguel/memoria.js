@@ -3,6 +3,7 @@ Chart.defaults.borderColor = 'rgba(148,163,184,.12)';
 Chart.defaults.font.family = "'Inter', sans-serif";
 
 const numberFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
+const gigabyteFormat = new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const percentFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const commonOptions = { responsive: true, maintainAspectRatio: false, animation: false };
 const stabilityChart = new Chart(document.getElementById('grafico-estabilidade'), {
@@ -107,8 +108,9 @@ async function atualizar() {
     const pressure = latest.pressao || null;
     const values = records.map(item => Number(item.ram_percentual)).filter(Number.isFinite);
     const total = Number(pressure?.ram_total_gb ?? latest.ram_total_gb);
-    const available = Number(pressure?.ram_disponivel_gb ?? latest.ram_disponivel_gb);
-    const availablePct = total > 0 ? available / total * 100 : 0;
+    const usoPct = Number(pressure?.ram_percentual ?? latest.ram_percentual);
+    const availablePct = Number(pressure?.ram_disponivel_percentual ?? (100 - usoPct));
+    const available = Number(pressure?.ram_disponivel_gb ?? (total * availablePct / 100));
     const procList = Array.isArray(processes) ? processes : [];
     const trend = readTrend(values);
     const leader = procList[0];
@@ -116,7 +118,7 @@ async function atualizar() {
     document.getElementById('maior-processo').textContent = nomeAplicativo(leader?.nome) || 'Indisponível';
     document.getElementById('maior-detalhe').textContent = leader ? `${numberFormat.format(leader.ram_mb)} MB · ${numberFormat.format(leader.percentual_total)}% da RAM` : 'Nenhum processo visível';
     setState('maior-estado', '', leader ? 'good' : 'neutral');
-    document.getElementById('disponivel').textContent = `${numberFormat.format(available)} GB`;
+    document.getElementById('disponivel').textContent = `${gigabyteFormat.format(available)} GB`;
     document.getElementById('disponivel-percentual').textContent = `${numberFormat.format(availablePct)}% da RAM total (${numberFormat.format(total)} GB)`;
     const memState = availablePct < 10 ? ['Crítica', 'critical'] : availablePct < 20 ? ['Atenção', 'warning'] : ['Normal', 'good'];
     setState('disponivel-estado', memState[0], memState[1]);
@@ -126,7 +128,7 @@ async function atualizar() {
       document.getElementById('pressao-nivel').textContent = pressure.nivel || 'Indisponível';
       document.getElementById('pressao-descricao').textContent = pressure.descricao || 'Descrição indisponível para esta leitura.';
       document.getElementById('pressao-uso').textContent = `${numberFormat.format(pressure.ram_percentual)}%`;
-      document.getElementById('pressao-disponivel').textContent = `${numberFormat.format(pressure.ram_disponivel_gb)} GB`;
+      document.getElementById('pressao-disponivel').textContent = `${gigabyteFormat.format(pressure.ram_disponivel_gb)} GB`;
       document.getElementById('pressao-swap').textContent = pressure.swap_percentual === null || pressure.swap_percentual === undefined
         ? 'Indisponível'
         : `${numberFormat.format(pressure.swap_percentual)}%`;

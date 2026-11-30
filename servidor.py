@@ -16,9 +16,18 @@ from Individuais.Marco.monitor_cpu import (
     gerar_e_enviar_relatorio_cpu,
 )
 
-monitor_memoria = import_module("Individuais.João-Miguel.monitor_memoria")
-monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
+monitor_memoria = import_module("Individuais.Jo\u00e3o-Miguel.monitor_memoria")
+monitor_disco = None
 monitor_rede = import_module("Individuais.Matheus.monitor_rede")
+
+
+
+def carregar_monitor_disco():
+    global monitor_disco
+    if monitor_disco is None:
+        monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
+    return monitor_disco
+
 
 
 # ---------------------------------------------------------------------------
@@ -591,7 +600,7 @@ def loop_gravacao():
             if "RAM" in RECURSOS_ATIVOS:
                 monitor_memoria.gravar_metricas_memoria(CONFIG_BANCO, ID_SERVIDOR)
             if "Disco" in RECURSOS_ATIVOS:
-                monitor_disco.gravar_metricas_disco(CONFIG_BANCO, ID_SERVIDOR)
+                carregar_monitor_disco().gravar_metricas_disco(CONFIG_BANCO, ID_SERVIDOR)
 
             resumo = " | ".join(f"{chave}={valor:.2f}" for chave, valor in dados.items())
             print(f"[OK] {TIPO_MONITOR} | {resumo} gravados no banco.")
@@ -938,7 +947,7 @@ class Servidor(SimpleHTTPRequestHandler):
         if caminho == "/metricas/disco/previsao":
             try:
                 self.responder_json(
-                    monitor_disco.buscar_previsao_disco(CONFIG_BANCO, id_servidor)
+                    carregar_monitor_disco().buscar_previsao_disco(CONFIG_BANCO, id_servidor)
                 )
             except Exception as erro:
                 print(f"[ERRO] Previsão de esgotamento do disco falhou: {erro}")
@@ -950,7 +959,7 @@ class Servidor(SimpleHTTPRequestHandler):
 
         if caminho == "/metricas/disco":
             try:
-                dados_disco = monitor_disco.buscar_metricas_disco(
+                dados_disco = carregar_monitor_disco().buscar_metricas_disco(
                     CONFIG_BANCO, id_servidor
                 )
                 self.responder_json(dados_disco or [])
@@ -988,7 +997,7 @@ if __name__ == "__main__":
         if "RAM" in RECURSOS_ATIVOS:
             monitor_memoria.preparar_especificacoes_memoria(CONFIG_BANCO, ID_SERVIDOR)
         if "Disco" in RECURSOS_ATIVOS:
-            monitor_disco.preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
+            carregar_monitor_disco().preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
         if "CPU" in RECURSOS_ATIVOS or "Rede Recebida" in RECURSOS_ATIVOS:
             preparar_especificacoes()
         if "CPU" in RECURSOS_ATIVOS:
