@@ -248,9 +248,9 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
         conexao.close()
 
 
-def formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas):
+def formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas):
     linhas = [
-        f"Relatorio de CPU - servidor {id_servidor} - ultimas {horas} h ({agora:%d/%m/%Y %H:%M})",
+        f"Relatorio de CPU - servidor {id_servidor} - ultimos {minutos} min ({agora:%d/%m/%Y %H:%M})",
         "",
     ]
 
@@ -320,7 +320,7 @@ def gerar_e_enviar_relatorio_cpu(
     agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_cpu(
         config_banco, id_servidor, horas
     )
-    texto = formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas)
+    texto = formatar_relatorio_cpu(id_servidor, 5, agora, metricas, alertas)
 
     os.makedirs(pasta, exist_ok=True)
     arquivo = os.path.join(
