@@ -24,6 +24,11 @@ METRICAS_DISCO = {
 _ultima_captura = None
 _ultimo_io = None
 
+# Parâmetros da previsão de esgotamento
+LIMITE_PREVISAO = 1.0      # 1.0 = prever o momento em que o volume chega a 100%
+MIN_PONTOS_PREVISAO = 6    # mínimo de pontos horários na janela
+MIN_HORAS_PREVISAO = 6     # mínimo de horas de histórico para exibir uma previsão
+
 def _counter_busy_percent():
  """Tenta consultar % Disk Time via Windows Performance Counter (PowerShell)."""
  if os.name != 'nt': return None
@@ -117,4 +122,63 @@ def buscar_metricas_disco(config_banco,id_servidor,limite=30):
   return list(grouped.values())[-limite:]
  finally:
   if cursor:cursor.close()
+  conexao.close()
+
+def _regressao_linear(xs, ys):
+ """Mínimos quadrados simples (sem numpy). Retorna (inclinação, intercepto, r2)."""
+ n = len(xs)
+ mx = sum(xs) / n; my = sum(ys) / n
+ sxx = sum((x - mx) ** 2 for x in xs)
+ if sxx == 0: return 0.0, my, 0.0
+ sxy = sum((x - mx) * (y - my) for x, y in zip(xs, ys))
+ slope = sxy / sxx; intercept = my - slope * mx
+ sst = sum((y - my) ** 2 for y in ys)
+ sse = sum((y - (slope * x + intercept)) ** 2 for x, y in zip(xs, ys))
+ r2 = 1.0 - sse / sst if sst > 0 else 1.0
+ return slope, intercept, max(0.0, min(1.0, r2))
+
+def _prever_janela(pontos, usado_atual, total_gb, limite_gb, dias_janela):
+ """pontos: lista de (epoch_segundos, usado_gb) já agregados por hora (mínimo)."""
+ if len(pontos) < MIN_PONTOS_PREVISAO: return None
+ t0 = pontos[0][0]
+ xs = [(t - t0) / 86400.0 for t, _ in pontos]; ys = [u for _, u in pontos]
+ if xs[-1] < MIN_HORAS_PREVISAO / 24.0: return None
+ taxa, _, r2 = _regressao_linear(xs, ys)
+ resultado = {'janela_dias': dias_janela, 'taxa_gb_dia': round(taxa, 3), 'r2': round(r2, 3), 'base_dias': round(xs[-1], 2)}
+ resultado['dias_restantes'] = None if taxa <= 0 else max((limite_gb - usado_atual) / taxa, 0.0)
+ return resultado
+
+def buscar_previsao_disco(config_banco, id_servidor):
+ """Previsão de esgotamento por regressão linear sobre o histórico da tabela captura.
+
+ Usa o MENOR uso de cada hora (reduz o efeito de dente de serra de logs/temporários) e
+ calcula duas janelas (7 e 30 dias), devolvendo a mais pessimista (menos dias restantes).
+ """
+ conexao = mysql.connector.connect(**config_banco); cursor = None
+ try:
+  cursor = conexao.cursor(dictionary=True)
+  cursor.execute("SELECT cap.valor FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s ORDER BY cap.horario DESC,cap.id DESC LIMIT 1", (id_servidor, 'Disco total (GB)'))
+  linha = cursor.fetchone()
+  if not linha or float(linha['valor']) <= 0: return {'status': 'sem_dados'}
+  total_gb = float(linha['valor']); limite_gb = total_gb * LIMITE_PREVISAO
+  cursor.execute("SELECT UNIX_TIMESTAMP(DATE_FORMAT(cap.horario,'%%Y-%%m-%%d %%H:00:00')) AS t, MIN(cap.valor) AS usado FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s AND cap.horario >= NOW() - INTERVAL 30 DAY GROUP BY DATE_FORMAT(cap.horario,'%%Y-%%m-%%d %%H:00:00') ORDER BY t", (id_servidor, 'Disco usado (GB)'))
+  pontos = [(float(r['t']), float(r['usado'])) for r in cursor.fetchall()]
+  if not pontos: return {'status': 'sem_dados'}
+  usado_atual = pontos[-1][1]
+  base = {'usado_gb': round(usado_atual, 2), 'total_gb': round(total_gb, 2), 'percentual': round(usado_atual / total_gb * 100, 1)}
+  fim = pontos[-1][0]
+  candidatos = []
+  for dias in (7, 30):
+   r = _prever_janela([p for p in pontos if p[0] >= fim - dias * 86400], usado_atual, total_gb, limite_gb, dias)
+   if r: candidatos.append(r)
+  if not candidatos: return {**base, 'status': 'coletando', 'base_dias': round((fim - pontos[0][0]) / 86400.0, 2)}
+  if usado_atual >= limite_gb: return {**base, 'status': 'cheio', 'dias_restantes': 0.0}
+  crescentes = [c for c in candidatos if c['dias_restantes'] is not None]
+  if not crescentes: return {**base, **candidatos[0], 'status': 'estavel', 'dias_restantes': None}
+  escolhido = min(crescentes, key=lambda c: c['dias_restantes'])
+  escolhido['dias_restantes'] = round(escolhido['dias_restantes'], 1)
+  confiavel = escolhido['r2'] >= 0.5 and escolhido['base_dias'] >= 3
+  return {**base, **escolhido, 'status': 'ok', 'confiavel': confiavel}
+ finally:
+  if cursor: cursor.close()
   conexao.close()

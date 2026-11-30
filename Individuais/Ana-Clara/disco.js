@@ -68,8 +68,8 @@
 
                 const percent = valor(d, 'disco_percentual'), used = valor(d, 'disco_usado_gb'), free = valor(d, 'disco_livre_gb'), total = valor(d, 'disco_total_gb');
                 const io = valor(d, 'disco_io_utilizacao_percent'), iops = valor(d, 'disco_iops'), latR = valor(d, 'disco_latencia_leitura_ms'), latW = valor(d, 'disco_latencia_escrita_ms'), read = valor(d, 'disco_leitura_mb_s'), write = valor(d, 'disco_escrita_mb_s');
-                put('percentual', `${fmt(percent, 1)}%`); put('livre', `${fmt(free)} GB`); put('ioUtilizacao', `${fmt(io, 1)}%`); put('iops', fmt(iops, 0));
-                put('estado', `Nível: ${percent >= 90 ? 'Crítico' : percent >= 80 ? 'Atenção' : 'Normal'}`);
+                put('usoDisco', `${fmt(used, 0)} GB de ${fmt(total, 0)} GB`); put('ioUtilizacao', `${fmt(io, 1)}%`); put('iops', fmt(iops, 0));
+                put('usoDiscoDesc', `${fmt(percent, 1)}% utilizado · ${fmt(free, 0)} GB livres · Nível: ${percent >= 90 ? 'Crítico' : percent >= 80 ? 'Atenção' : 'Normal'}`);
                 historico.labels.splice(0, historico.labels.length, ...registros.map(r => r.horario || '--:--'));
                 historico.latRead.splice(0, historico.latRead.length, ...registros.map(r => valor(r, 'disco_latencia_leitura_ms')));
                 historico.latWrite.splice(0, historico.latWrite.length, ...registros.map(r => valor(r, 'disco_latencia_escrita_ms')));
@@ -83,8 +83,55 @@
                 console.error('[Disco] Erro ao buscar/atualizar métricas:', err);
             }
         }
+        // ---- Previsão de esgotamento (regressão linear calculada na API) ----
+        function formatarPrazo(dias) {
+            if (dias > 365) return '> 1 ano';
+            if (dias >= 2) return `~${fmt(dias, 0)} dias`;
+            if (dias >= 1) return '~1 dia';
+            return `~${fmt(dias * 24, 0)} h`;
+        }
+        function corPrazo(dias) {
+            return dias < 7 ? '#ef4444' : dias < 30 ? '#f59e0b' : '';
+        }
+        async function atualizarPrevisao() {
+            const valorEl = document.getElementById('previsao');
+            try {
+                const idServidor = window.CONFIG_SERVIDOR?.id;
+                const query = idServidor ? `?id_servidor=${idServidor}` : '';
+                const response = await fetch(`/metricas/disco/previsao${query}`);
+                if (!response.ok) throw new Error(`HTTP ${response.status} ao consultar /metricas/disco/previsao`);
+                const p = await response.json();
+                let texto = '--', desc = '', cor = '';
+                if (p.status === 'ok') {
+                    texto = formatarPrazo(p.dias_restantes);
+                    cor = corPrazo(p.dias_restantes);
+                    desc = `Crescimento: ${fmt(p.taxa_gb_dia, 2)} GB/dia · base: ${fmt(p.base_dias, 1)} dias`;
+                    if (!p.confiavel) desc += ' · previsão instável';
+                } else if (p.status === 'estavel') {
+                    texto = 'Estável';
+                    desc = 'Uso constante ou em queda no período analisado';
+                } else if (p.status === 'cheio') {
+                    texto = 'Cheio'; cor = '#ef4444';
+                    desc = 'O volume atingiu a capacidade máxima';
+                } else if (p.status === 'coletando') {
+                    texto = 'Coletando…';
+                    desc = `Histórico insuficiente (${fmt(p.base_dias ?? 0, 1)} dias de dados)`;
+                } else {
+                    desc = 'Sem dados de uso de disco no banco';
+                }
+                if (valorEl) { valorEl.textContent = texto; valorEl.style.color = cor; }
+                put('previsaoDesc', desc);
+            } catch (err) {
+                if (valorEl) { valorEl.textContent = '--'; valorEl.style.color = ''; }
+                put('previsaoDesc', 'Não foi possível calcular a previsão.');
+                console.error('[Disco] Erro ao buscar previsão de esgotamento:', err);
+            }
+        }
+
         atualizar();
         setInterval(atualizar, 5000);
+        atualizarPrevisao();
+        setInterval(atualizarPrevisao, 60000);
     }
 
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', inicializar, { once: true });
