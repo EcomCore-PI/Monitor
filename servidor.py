@@ -608,9 +608,9 @@ def loop_gravacao_rede():
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
 
-def loop_relatorio_cpu(horas=24):
+def loop_relatorio_cpu(horas=5):
     while True:
-        time.sleep(horas * 3600)
+        time.sleep(horas * 60)
         try:
             gerar_e_enviar_relatorio_cpu(
                 CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, horas=horas
