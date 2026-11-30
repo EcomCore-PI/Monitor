@@ -97,14 +97,14 @@ async function atualizar() {
   const idServidor = window.CONFIG_SERVIDOR?.id;
   const query = idServidor ? `?id_servidor=${encodeURIComponent(idServidor)}` : '';
   try {
-    const [records, processes, hourly, pressure] = await Promise.all([
+    const [records, processes, hourly] = await Promise.all([
       getJson(`/metricas/memoria${query}`),
       getOptionalJson(`/metricas/memoria/processos${query}`, []),
-      getOptionalJson(`/metricas/memoria/por-hora${query}`, []),
-      getOptionalJson(`/metricas/memoria/pressao${query}`, null)
+      getOptionalJson(`/metricas/memoria/por-hora${query}`, [])
     ]);
     if (!Array.isArray(records) || !records.length) throw new Error('Ainda não há histórico de memória no banco.');
     const latest = records[records.length - 1];
+    const pressure = latest.pressao || null;
     const values = records.map(item => Number(item.ram_percentual)).filter(Number.isFinite);
     const total = Number(pressure?.ram_total_gb ?? latest.ram_total_gb);
     const available = Number(pressure?.ram_disponivel_gb ?? latest.ram_disponivel_gb);

@@ -59,7 +59,9 @@ def carregar_env(caminho):
 ENV = carregar_env(CAMINHO_ENV)
 SLACK_WEBHOOK_URL = ENV.get("SLACK_WEBHOOK_URL")
 # TambÃ©m aceita a configuraÃ§Ã£o injetada pelo ambiente do container.
-COLETAR_CONFIG = ENV.get("COLETAR_METRICAS", os.environ.get("COLETAR_METRICAS", "true"))
+COLETAR_CONFIG = os.environ.get(
+    "COLETAR_METRICAS", ENV.get("COLETAR_METRICAS", "true")
+)
 COLETAR = COLETAR_CONFIG.strip().lower().replace("ã", "a") not in ("0", "false", "nao", "no")
 CONFIG_BANCO = {
     "host": ENV.get("DB_HOST"),
@@ -880,6 +882,10 @@ class Servidor(SimpleHTTPRequestHandler):
                 dados_memoria = monitor_memoria.buscar_metricas_memoria(
                     CONFIG_BANCO, id_servidor, limite=60
                 )
+                if dados_memoria:
+                    dados_memoria[-1]["pressao"] = monitor_memoria.coletar_pressao_memoria(
+                        dados_memoria[-1]
+                    )
                 self.responder_json(dados_memoria or [])
             except Exception as erro:
                 print(f"[ERRO] Consulta de métricas de memória falhou: {erro}")
@@ -901,7 +907,13 @@ class Servidor(SimpleHTTPRequestHandler):
 
         if caminho == "/metricas/memoria/pressao":
             try:
-                self.responder_json(monitor_memoria.coletar_pressao_memoria())
+                historico_memoria = monitor_memoria.buscar_metricas_memoria(
+                    CONFIG_BANCO, id_servidor, limite=1
+                )
+                captura_atual = historico_memoria[-1] if historico_memoria else None
+                self.responder_json(
+                    monitor_memoria.coletar_pressao_memoria(captura_atual)
+                )
             except Exception as erro:
                 print(f"[ERRO] Consulta de pressÃ£o de memÃ³ria falhou: {erro}")
                 self.responder_json(

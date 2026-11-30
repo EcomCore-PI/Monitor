@@ -39,8 +39,8 @@ def coletar_dados_memoria():
     }
 
 
-def coletar_pressao_memoria():
-    """Calcula a pressão atual com RAM disponível, uso e atividade de paginação."""
+def coletar_pressao_memoria(dados_ram=None):
+    """Calcula a pressão usando a mesma captura RAM exibida no histórico, se fornecida."""
     global _ULTIMA_PAGINACAO
     memoria = psutil.virtual_memory()
     try:
@@ -66,9 +66,16 @@ def coletar_pressao_memoria():
                     paging_out_mb_s = round((atual[1] - anterior[1]) / intervalo / mb, 2)
             _ULTIMA_PAGINACAO = atual
 
-    uso_pct = float(memoria.percent)
-    disponivel_gb = memoria.available / gb
-    disponivel_pct = memoria.available / memoria.total * 100 if memoria.total else 0
+    if dados_ram:
+        uso_pct = float(dados_ram.get("ram_percentual", memoria.percent))
+        disponivel_gb = float(dados_ram.get("ram_disponivel_gb", memoria.available / gb))
+        total_gb = float(dados_ram.get("ram_total_gb", memoria.total / gb))
+        disponivel_pct = disponivel_gb / total_gb * 100 if total_gb else 0
+    else:
+        uso_pct = float(memoria.percent)
+        disponivel_gb = memoria.available / gb
+        total_gb = memoria.total / gb
+        disponivel_pct = memoria.available / memoria.total * 100 if memoria.total else 0
     limites = LIMITES_PRESSAO_RAM
 
     if uso_pct <= limites["ram_baixa_max_pct"]:
@@ -116,7 +123,7 @@ def coletar_pressao_memoria():
         "descricao": descricoes[nivel] + (" Paginação ativa." if paginacao_ativa else ""),
         "ram_percentual": round(uso_pct, 1),
         "ram_disponivel_gb": round(disponivel_gb, 2),
-        "ram_total_gb": round(memoria.total / gb, 2),
+        "ram_total_gb": round(total_gb, 2),
         "swap_percentual": round(usada_swap / total_swap * 100, 1) if total_swap else None,
         "swap_usada_gb": round(usada_swap / gb, 2),
         "swap_total_gb": round(total_swap / gb, 2),
