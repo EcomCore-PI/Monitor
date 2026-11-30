@@ -54,11 +54,15 @@
                 <p class="kpi-description" id="maior-detalhe">Aguardando processos</p><span
                     class="kpi-state state-neutral" id="maior-estado" hidden></span>
             </article>
-            <article class="kpi-card">
-                <p class="kpi-label">Estabilidade da RAM</p>
-                <p class="kpi-value" id="estabilidade">--</p>
-                <p class="kpi-description" id="estabilidade-detalhe" hidden></p><span
-                    class="kpi-state state-neutral" id="estabilidade-estado" hidden></span>
+            <article class="kpi-card pressure-card pressure-baixa" id="pressao-card">
+                <p class="kpi-label">Pressão da RAM</p>
+                <p class="kpi-value" id="pressao-nivel">--</p>
+                <p class="kpi-description pressure-description" id="pressao-descricao">Aguardando métricas de memória</p>
+                <div class="pressure-metrics" aria-label="Métricas atuais de pressão da memória">
+                    <span>Uso <strong id="pressao-uso">--%</strong></span>
+                    <span>Disponível <strong id="pressao-disponivel">-- GB</strong></span>
+                    <span>Swap <strong id="pressao-swap">--%</strong></span>
+                </div>
             </article>
             <article class="kpi-card">
                 <p class="kpi-label">Tendência de consumo</p>

@@ -895,6 +895,16 @@ class Servidor(SimpleHTTPRequestHandler):
                 )
             return
 
+        if caminho == "/metricas/memoria/pressao":
+            try:
+                self.responder_json(monitor_memoria.coletar_pressao_memoria())
+            except Exception as erro:
+                print(f"[ERRO] Consulta de pressÃ£o de memÃ³ria falhou: {erro}")
+                self.responder_json(
+                    {"erro": "NÃ£o foi possÃ­vel consultar a pressÃ£o da RAM."}, 503
+                )
+            return
+
         if caminho == "/metricas/memoria/por-hora":
             try:
                 dados_memoria = monitor_memoria.buscar_comparativo_memoria_por_hora(

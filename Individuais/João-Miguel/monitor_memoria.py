@@ -3,6 +3,8 @@
 import psutil
 import mysql.connector
 from datetime import datetime
+from threading import Lock
+from time import monotonic
 
 
 METRICAS_MEMORIA = {
@@ -11,6 +13,19 @@ METRICAS_MEMORIA = {
     "ram_disponivel_gb": ("RAM disponível (GB)", 0, 0),
     "ram_total_gb": ("RAM total (GB)", 0, 0),
 }
+
+# Faixas iniciais ajustáveis; devem ser calibradas conforme a carga do servidor.
+LIMITES_PRESSAO_RAM = {
+    "ram_baixa_max_pct": 59,
+    "ram_moderada_max_pct": 79,
+    "ram_alta_max_pct": 89,
+    "disponivel_baixa_min_pct": 25,
+    "disponivel_moderada_min_pct": 15,
+    "disponivel_alta_min_pct": 8,
+    "paginacao_ativa_mb_s": 1.0,
+}
+_LOCK_PAGINACAO = Lock()
+_ULTIMA_PAGINACAO = None
 
 
 def coletar_dados_memoria():
@@ -21,6 +36,98 @@ def coletar_dados_memoria():
         "ram_usada_gb": round(memoria.used / gb, 2),
         "ram_disponivel_gb": round(memoria.available / gb, 2),
         "ram_total_gb": round(memoria.total / gb, 2),
+    }
+
+
+def coletar_pressao_memoria():
+    """Calcula a pressão atual com RAM disponível, uso e atividade de paginação."""
+    global _ULTIMA_PAGINACAO
+    memoria = psutil.virtual_memory()
+    try:
+        swap = psutil.swap_memory()
+    except (psutil.Error, OSError):
+        swap = None
+    gb = 1024 ** 3
+    mb = 1024 ** 2
+    agora = monotonic()
+    swap_in = getattr(swap, "sin", None) if swap is not None else None
+    swap_out = getattr(swap, "sout", None) if swap is not None else None
+    paging_in_mb_s = None
+    paging_out_mb_s = None
+
+    if swap_in is not None and swap_out is not None:
+        with _LOCK_PAGINACAO:
+            anterior = _ULTIMA_PAGINACAO
+            atual = (int(swap_in), int(swap_out), agora)
+            if anterior is not None and agora > anterior[2]:
+                intervalo = agora - anterior[2]
+                if atual[0] >= anterior[0] and atual[1] >= anterior[1]:
+                    paging_in_mb_s = round((atual[0] - anterior[0]) / intervalo / mb, 2)
+                    paging_out_mb_s = round((atual[1] - anterior[1]) / intervalo / mb, 2)
+            _ULTIMA_PAGINACAO = atual
+
+    uso_pct = float(memoria.percent)
+    disponivel_gb = memoria.available / gb
+    disponivel_pct = memoria.available / memoria.total * 100 if memoria.total else 0
+    limites = LIMITES_PRESSAO_RAM
+
+    if uso_pct <= limites["ram_baixa_max_pct"]:
+        nivel_uso = 0
+    elif uso_pct <= limites["ram_moderada_max_pct"]:
+        nivel_uso = 1
+    elif uso_pct <= limites["ram_alta_max_pct"]:
+        nivel_uso = 2
+    else:
+        nivel_uso = 3
+
+    if disponivel_pct >= limites["disponivel_baixa_min_pct"]:
+        nivel_disponibilidade = 0
+    elif disponivel_pct >= limites["disponivel_moderada_min_pct"]:
+        nivel_disponibilidade = 1
+    elif disponivel_pct >= limites["disponivel_alta_min_pct"]:
+        nivel_disponibilidade = 2
+    else:
+        nivel_disponibilidade = 3
+
+    nivel = max(nivel_uso, nivel_disponibilidade)
+    paginacao_mb_s = (paging_in_mb_s or 0) + (paging_out_mb_s or 0)
+    paginacao_ativa = (
+        (paging_in_mb_s is not None or paging_out_mb_s is not None)
+        and paginacao_mb_s >= limites["paginacao_ativa_mb_s"]
+        and (uso_pct >= 60 or disponivel_pct < limites["disponivel_baixa_min_pct"])
+    )
+    if paginacao_ativa:
+        nivel = min(3, nivel + 1)
+
+    niveis = ("Baixa", "Moderada", "Alta", "Crítica")
+    descricoes = (
+        "A memória apresenta disponibilidade confortável.",
+        f"Consumo moderado; {disponivel_gb:.1f} GB disponíveis.",
+        f"Memória disponível reduzida: {disponivel_gb:.1f} GB." if disponivel_pct < 25
+        else f"Uso elevado de RAM ({uso_pct:.1f}%); {disponivel_gb:.1f} GB disponíveis.",
+        f"Memória próxima da saturação; {disponivel_gb:.1f} GB disponíveis.",
+    )
+
+    total_swap = int(swap.total or 0) if swap is not None else 0
+    usada_swap = int(swap.used or 0) if swap is not None else 0
+    return {
+        "nivel": niveis[nivel],
+        "nivel_codigo": ("baixa", "moderada", "alta", "critica")[nivel],
+        "descricao": descricoes[nivel] + (" Paginação ativa." if paginacao_ativa else ""),
+        "ram_percentual": round(uso_pct, 1),
+        "ram_disponivel_gb": round(disponivel_gb, 2),
+        "ram_total_gb": round(memoria.total / gb, 2),
+        "swap_percentual": round(usada_swap / total_swap * 100, 1) if total_swap else None,
+        "swap_usada_gb": round(usada_swap / gb, 2),
+        "swap_total_gb": round(total_swap / gb, 2),
+        "paginacao_in_mb_s": paging_in_mb_s,
+        "paginacao_out_mb_s": paging_out_mb_s,
+        "paginacao_ativa": paginacao_ativa,
+        "limites_referencia_pct": {
+            "baixa_max": limites["ram_baixa_max_pct"],
+            "moderada_max": limites["ram_moderada_max_pct"],
+            "alta_max": limites["ram_alta_max_pct"],
+        },
     }
 
 
