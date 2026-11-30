@@ -57,8 +57,10 @@ def carregar_env(caminho):
 
 
 ENV = carregar_env(CAMINHO_ENV)
-COLETAR = ENV.get("COLETAR_METRICAS", "true").strip().lower() not in ("0", "false", "nao", "não", "no")
 SLACK_WEBHOOK_URL = ENV.get("SLACK_WEBHOOK_URL")
+# TambÃ©m aceita a configuraÃ§Ã£o injetada pelo ambiente do container.
+COLETAR_CONFIG = ENV.get("COLETAR_METRICAS", os.environ.get("COLETAR_METRICAS", "true"))
+COLETAR = COLETAR_CONFIG.strip().lower().replace("ã", "a") not in ("0", "false", "nao", "no")
 CONFIG_BANCO = {
     "host": ENV.get("DB_HOST"),
     "user": ENV.get("DB_USER"),

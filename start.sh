@@ -8,7 +8,7 @@ case "$TIPO" in
     echo "[MONITOR] Modo somente painel web (coleta desativada nesta instância)."
     ;;
   *)
-    echo "[MONITOR] Coleta desta instância: $TIPO"
+    echo "[MONITOR] Coleta dessa nesta instância: $TIPO"
     ;;
 esac
 
