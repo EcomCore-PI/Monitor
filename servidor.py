@@ -622,12 +622,12 @@ def loop_gravacao_rede():
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
 
-def loop_relatorio_cpu(horas=5):
+def loop_relatorio_cpu(minutos=5):
     while True:
-        time.sleep(horas * 60)
+        time.sleep(minutos * 60)
         try:
             gerar_e_enviar_relatorio_cpu(
-                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, horas=horas
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, minutos=minutos
             )
         except Exception as erro:
             print(f"[ERRO] Relatório de CPU falhou: {erro}")
