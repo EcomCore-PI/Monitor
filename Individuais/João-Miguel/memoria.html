@@ -1,216 +1,136 @@
-
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-BR">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-
-    <title>EcomCore - Monitoramento de Memória RAM</title>
-
+    <title>EcomCore · Monitoramento de RAM</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="icon" href="../../imgs/favcore1.png">
     <link rel="stylesheet" href="../../dashboard.css">
-    <link rel="stylesheet" href="../João-Miguel/memoria.css">
-
+    <link rel="stylesheet" href="memoria.css">
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 
 <body>
-
-    <aside class="sidebar">
-
+    <aside class="sidebar memoria-sidebar" aria-label="Painel lateral">
         <div>
-
-            <div class="brand">
-                <img src="../../imgs/EcomCoresemfundo.png" alt="Logo EcomCore" class="brand-logo">
-            </div>
-
+            <div class="brand"><img src="../../imgs/EcomCoresemfundo.png" alt="Logo EcomCore" class="brand-logo"></div>
             <div class="user-profile">
-                <div class="welcome-text">Bem-vindo de volta,</div>
+                <div class="welcome-text">Monitoramento</div>
                 <div class="user-name">João Miguel</div>
             </div>
-
             <ul class="nav-menu">
-
-                <li class="nav-item" onclick="location.href='../../index.html'">
-                    <span>Dashboard</span>
-                </li>
-
-                <li class="nav-item" onclick="location.href='../Marco/cpu.html'">
-                    <span>CPU (Marco)</span>
-                </li>
-
-                <li class="nav-item active" onclick="location.href='../Jo%C3%A3o-Miguel/memoria.html'">
-                    <span>Memória RAM (João Miguel)</span>
-                </li>
-
-                <li class="nav-item" onclick="location.href='../Ana-Clara/disco.html'">
-                    <span>Disco (Ana-Clara)</span>
-                </li>
-
-                <li class="nav-item" onclick="location.href='../Matheus/rede.html'">
-                    <span>Rede (Matheus)</span>
-                </li>
-
-                <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'">
-                    <span>Financeiro (Isabelle)</span>
-                </li>
-
+                <li class="nav-item" onclick="location.href='../../index.html'"><span>Dashboard</span></li>
+                <li class="nav-item" onclick="location.href='../Marco/cpu.html'"><span>CPU (Marco)</span></li>
+                <li class="nav-item active" aria-current="page"><span>Memória RAM (João Miguel)</span></li>
+                <li class="nav-item" onclick="location.href='../Ana-Clara/disco.html'"><span>Disco (Ana-Clara)</span></li>
+                <li class="nav-item" onclick="location.href='../Matheus/rede.html'"><span>Rede (Matheus)</span></li>
+                <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'"><span>Financeiro (Isabelle)</span></li>
             </ul>
-
         </div>
-
         <div class="sidebar-actions">
-
-            <a class="btn-support" href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9">
-                <span>Suporte</span>
-            </a>
-
-            <button class="btn-logout" onclick="sessionStorage.clear();localStorage.clear();history.back()">
-                <span>Sair</span>
-            </button>
-
+            <a class="btn-support" href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9"><span>Suporte</span></a>
+            <button class="btn-logout" onclick="sessionStorage.clear();localStorage.clear();history.back()"><span>Sair</span></button>
         </div>
-
     </aside>
-
-
-    <main class="main-content">
-
-        <header class="header">
-            <h2>Monitoramento de Memória RAM · Servidor 3</h2>
-            <p>Visão detalhada da memória física e virtual (psutil)</p>
+    <main class="main-content memoria-page">
+        <header class="header memoria-header">
+            <div>
+                <p class="eyebrow">EcomCore · Servidor 3</p>
+                <h2>Monitoramento de memória RAM</h2>
+                <p>Consumo, estabilidade e tendências com dados coletados pelo sistema.</p>
+            </div>
+            <span class="monitor-pill"><i></i> Monitoramento ativo</span>
         </header>
-
-
-        <!-- KPIs -->
-
-        <section class="kpi-grid">
-
+        <section class="kpi-grid memoria-kpis" aria-label="Indicadores de memória">
             <article class="kpi-card">
-                <p class="kpi-label">Uso de RAM</p>
-                <p class="kpi-value" id="uso">--%</p>
-                <p class="kpi-description" id="estado">Nível: --</p>
-            </article>
-
-            <article class="kpi-card">
-                <p class="kpi-label">Memória usada</p>
-                <p class="kpi-value" id="usada">-- GB</p>
-                <p class="kpi-description">Memória física em uso</p>
-            </article>
-
-            <article class="kpi-card">
-                <p class="kpi-label">Memória disponível</p>
+                <p class="kpi-label">RAM disponível</p>
                 <p class="kpi-value" id="disponivel">-- GB</p>
-                <p class="kpi-description">RAM disponível para processos</p>
+                <p class="kpi-description" id="disponivel-percentual">--% da memória total</p><span
+                    class="kpi-state state-neutral" id="disponivel-estado">Aguardando leitura</span>
             </article>
-
             <article class="kpi-card">
-                <p class="kpi-label">Memória total</p>
-                <p class="kpi-value" id="total">-- GB</p>
-                <p class="kpi-description">Capacidade física detectada</p>
+                <p class="kpi-label">Maior consumidor</p>
+                <p class="kpi-value" id="maior-processo">--</p>
+                <p class="kpi-description" id="maior-detalhe">Aguardando processos</p><span
+                    class="kpi-state state-neutral" id="maior-estado">Ao vivo</span>
             </article>
-
+            <article class="kpi-card">
+                <p class="kpi-label">Estabilidade da RAM</p>
+                <p class="kpi-value" id="estabilidade">--</p>
+                <p class="kpi-description" id="estabilidade-detalhe">Baseada no histórico recente</p><span
+                    class="kpi-state state-neutral" id="estabilidade-estado">Aguardando histórico</span>
+            </article>
+            <article class="kpi-card">
+                <p class="kpi-label">Tendência de consumo</p>
+                <p class="kpi-value" id="tendencia">--</p>
+                <p class="kpi-description" id="tendencia-detalhe">Comparação entre períodos</p><span
+                    class="kpi-state state-neutral" id="tendencia-estado">Aguardando histórico</span>
+            </article>
         </section>
-
-
-        <p class="metrics-status" id="status">
-            Aguardando primeira leitura...
-        </p>
-
-
-        <div class="monitoring-layout memoria-layout">
-
-    <!-- GRÁFICO 1 -->
-    <section class="dashboard-grid-cpu">
-
-        <article class="card chart-card">
-
-            <header class="chart-heading">
-                <h3>Histórico de utilização da RAM</h3>
-                <p>Percentual de memória utilizada nas últimas leituras</p>
-            </header>
-
-            <div class="chart-container">
-                <canvas id="grafico-percentual"></canvas>
-            </div>
-
-        </article>
-
-    </section>
-
-
-    <!-- GRÁFICO 2 -->
-    <section class="dashboard-grid-cpu">
-
-        <article class="card chart-card">
-
-            <header class="chart-heading">
-                <h3>Comparativo de RAM por hora do dia</h3>
-                <p>Média de memória usada e disponível em cada hora, considerando o histórico coletado</p>
-            </header>
-
-            <div class="chart-container">
-                <canvas id="grafico-memoria"></canvas>
-            </div>
-
-        </article>
-
-    </section>
-
-
-    <!-- ALERTAS -->
-    <div class="right-column-stack">
-
-        <section class="alerts-panel">
-
-            <header class="alerts-heading">
-                <div>
-                    <h3>Alertas recentes</h3>
-                    <p>Eventos detectados durante o monitoramento</p>
+        <p class="metrics-status" id="status" role="status">Aguardando primeira leitura...</p>
+        <section class="memoria-grid" aria-label="Gráficos de memória">
+            <article class="card chart-card">
+                <header class="chart-heading">
+                    <div>
+                        <h3>Consumo por aplicativo</h3>
+                        <p>Aplicativos com maior uso de memória física (identificados pelo processo)</p>
+                    </div><span class="chart-tag">TOP 10 · AO VIVO</span>
+                </header>
+                <ol class="process-ranking" id="process-ranking" aria-label="Ranking de aplicativos por consumo de RAM">
+                    <li class="ranking-empty">Coletando processos...</li>
+                </ol>
+            </article>
+            <article class="card chart-card">
+                <header class="chart-heading">
+                    <div>
+                        <h3>Saúde e estabilidade da RAM</h3>
+                        <p>Uso ao longo das leituras recentes; sem avaliação física dos módulos</p>
+                    </div><span class="chart-tag" id="stability-tag">Histórico</span>
+                </header>
+                <div class="chart-container"><canvas id="grafico-estabilidade"
+                        aria-label="Histórico e oscilações de utilização da RAM"></canvas></div>
+            </article>
+            <article class="card chart-card">
+                <header class="chart-heading">
+                    <div>
+                        <h3>Comparativo por hora do dia</h3>
+                        <p>Médias reais de RAM usada e disponível no histórico</p>
+                    </div><span class="chart-tag">Histórico</span>
+                </header>
+                <div class="chart-container"><canvas id="grafico-memoria"
+                        aria-label="Comparativo de RAM por hora do dia"></canvas></div>
+            </article>
+            <section class="alerts-panel memoria-alerts">
+                <header class="alerts-heading">
+                    <div>
+                        <h3>Alertas recentes</h3>
+                        <p>Eventos registrados para a memória</p>
+                    </div><span class="alerts-count" id="alertCount">0</span>
+                </header>
+                <div class="alerts-table-wrapper">
+                    <table class="alerts-table">
+                        <thead>
+                            <tr>
+                                <th>Horário</th>
+                                <th>Nível</th>
+                                <th>Valor</th>
+                            </tr>
+                        </thead>
+                        <tbody id="recentAlerts">
+                            <tr>
+                                <td colspan="3">Carregando alertas...</td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
-
-                <span class="alerts-count" id="alertCount">0</span>
-            </header>
-
-            <div class="alerts-table-wrapper table-spaced">
-
-                <table class="alerts-table">
-
-                    <thead>
-                        <tr>
-                            <th>Horário</th>
-                            <th>Nível</th>
-                            <th>Valor</th>
-                        </tr>
-                    </thead>
-
-                    <tbody id="recentAlerts">
-                        <tr>
-                            <td colspan="3">Nenhum alerta recente</td>
-                        </tr>
-                    </tbody>
-
-                </table>
-
-            </div>
-
+            </section>
         </section>
-
-    </div>
-
-</div>
-
     </main>
-
-
-    <!-- SCRIPTS -->
-
     <script src="../../config.js"></script>
     <script src="memoria.js"></script>
     <script src="../alertas.js"></script>
-
 </body>
 
 </html>

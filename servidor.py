@@ -875,7 +875,7 @@ class Servidor(SimpleHTTPRequestHandler):
         if caminho == "/metricas/memoria":
             try:
                 dados_memoria = monitor_memoria.buscar_metricas_memoria(
-                    CONFIG_BANCO, id_servidor
+                    CONFIG_BANCO, id_servidor, limite=60
                 )
                 self.responder_json(dados_memoria or [])
             except Exception as erro:
@@ -883,6 +883,16 @@ class Servidor(SimpleHTTPRequestHandler):
                 self.responder_json(
                     {"erro": "Não foi possível consultar métricas de memória no banco."},
                     503,
+                )
+            return
+
+        if caminho == "/metricas/memoria/processos":
+            try:
+                self.responder_json(monitor_memoria.coletar_processos_memoria())
+            except Exception as erro:
+                print(f"[ERRO] Consulta de processos de memÃ³ria falhou: {erro}")
+                self.responder_json(
+                    {"erro": "NÃ£o foi possÃ­vel consultar os processos."}, 503
                 )
             return
 

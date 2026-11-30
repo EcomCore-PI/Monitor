@@ -24,6 +24,29 @@ def coletar_dados_memoria():
     }
 
 
+def coletar_processos_memoria(limite=10):
+    """Lista os processos com maior RSS, ignorando os que encerram durante a leitura."""
+    total = psutil.virtual_memory().total
+    processos = []
+    for processo in psutil.process_iter(["pid", "name", "memory_info"]):
+        try:
+            info = processo.info
+            rss = info["memory_info"].rss
+            if rss <= 0:
+                continue
+            processos.append({
+                "pid": info["pid"],
+                "nome": info.get("name") or "Processo sem nome",
+                "ram_mb": round(rss / (1024 ** 2), 1),
+                "ram_gb": round(rss / (1024 ** 3), 2),
+                "percentual_total": round(rss / total * 100, 2) if total else 0,
+            })
+        except (psutil.NoSuchProcess, psutil.AccessDenied, psutil.ZombieProcess, AttributeError, TypeError):
+            continue
+    processos.sort(key=lambda item: item["ram_mb"], reverse=True)
+    return processos[:max(1, min(int(limite), 10))]
+
+
 def preparar_especificacoes_memoria(config_banco, id_servidor):
     """Cria componentes/especificações detalhadas se ainda não existirem."""
     conexao = mysql.connector.connect(**config_banco)
