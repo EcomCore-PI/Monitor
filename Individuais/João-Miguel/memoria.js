@@ -66,7 +66,7 @@ function renderRanking(processes) {
     const name = document.createElement('span');
     name.className = 'ranking-name';
     name.textContent = nomeAplicativo(process.nome);
-    name.title = `${nomeAplicativo(process.nome)} · PID ${process.pid}`;
+    name.title = nomeAplicativo(process.nome);
     const track = document.createElement('span');
     track.className = 'ranking-track';
     const fill = document.createElement('span');
@@ -103,19 +103,18 @@ async function atualizar() {
     const leader = procList[0];
 
     document.getElementById('maior-processo').textContent = nomeAplicativo(leader?.nome) || 'Indisponível';
-    document.getElementById('maior-detalhe').textContent = leader ? `${numberFormat.format(leader.ram_mb)} MB · ${numberFormat.format(leader.percentual_total)}% da RAM · PID ${leader.pid}` : 'Nenhum processo visível';
-    setState('maior-estado', leader ? 'Atualizado ao vivo' : 'Sem dados', leader ? 'good' : 'neutral');
+    document.getElementById('maior-detalhe').textContent = leader ? `${numberFormat.format(leader.ram_mb)} MB · ${numberFormat.format(leader.percentual_total)}% da RAM` : 'Nenhum processo visível';
+    setState('maior-estado', '', leader ? 'good' : 'neutral');
     document.getElementById('disponivel').textContent = `${numberFormat.format(available)} GB`;
     document.getElementById('disponivel-percentual').textContent = `${numberFormat.format(availablePct)}% da RAM total (${numberFormat.format(total)} GB)`;
     const memState = availablePct < 10 ? ['Crítica', 'critical'] : availablePct < 20 ? ['Atenção', 'warning'] : ['Normal', 'good'];
     setState('disponivel-estado', memState[0], memState[1]);
     document.getElementById('estabilidade').textContent = stability.name;
-    document.getElementById('estabilidade-detalhe').textContent = stability.detail;
-    setState('estabilidade-estado', stability.name === 'Coletando' ? 'Amostras insuficientes' : 'Comportamento recente', stability.state);
-    document.getElementById('stability-tag').textContent = stability.name;
+    document.getElementById('estabilidade-detalhe').textContent = '';
+    setState('estabilidade-estado', '', stability.state);
     document.getElementById('tendencia').textContent = trend.name;
     document.getElementById('tendencia-detalhe').textContent = trend.detail;
-    setState('tendencia-estado', trend.name === 'Coletando' ? 'Amostras insuficientes' : 'Comparação real', trend.state);
+    setState('tendencia-estado', '', trend.state);
 
     renderRanking(procList);
     stabilityChart.data.labels = records.map(item => item.horario || '--:--');

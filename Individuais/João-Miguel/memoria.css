@@ -105,6 +105,11 @@
     font-weight: 600;
 }
 
+.kpi-state[hidden],
+.kpi-description[hidden] {
+    display: none !important;
+}
+
 .kpi-state::before {
     content: "";
     width: 7px;
