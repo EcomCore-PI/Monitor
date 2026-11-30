@@ -74,17 +74,25 @@ function renderRanking(processes) {
   }
 }
 async function getJson(url) { const response = await fetch(url, { cache: 'no-store' }); if (!response.ok) throw new Error(`HTTP ${response.status} ao consultar ${url}`); return response.json(); }
+async function getOptionalJson(url, fallback) {
+  try { return await getJson(url); }
+  catch (error) { console.warn(`Métrica opcional indisponível em ${url}:`, error); return fallback; }
+}
 async function atualizar() {
   const idServidor = window.CONFIG_SERVIDOR?.id;
   const query = idServidor ? `?id_servidor=${encodeURIComponent(idServidor)}` : '';
   try {
     const [records, processes, hourly, pressure] = await Promise.all([
-      getJson(`/metricas/memoria${query}`), getJson(`/metricas/memoria/processos${query}`), getJson(`/metricas/memoria/por-hora${query}`), getJson(`/metricas/memoria/pressao${query}`)
+      getJson(`/metricas/memoria${query}`),
+      getOptionalJson(`/metricas/memoria/processos${query}`, []),
+      getOptionalJson(`/metricas/memoria/por-hora${query}`, []),
+      getOptionalJson(`/metricas/memoria/pressao${query}`, null)
     ]);
     if (!Array.isArray(records) || !records.length) throw new Error('Ainda não há histórico de memória no banco.');
     const latest = records[records.length - 1];
     const values = records.map(item => Number(item.ram_percentual)).filter(Number.isFinite);
-    const total = Number(latest.ram_total_gb); const available = Number(latest.ram_disponivel_gb);
+    const total = Number(pressure?.ram_total_gb ?? latest.ram_total_gb);
+    const available = Number(pressure?.ram_disponivel_gb ?? latest.ram_disponivel_gb);
     const availablePct = total > 0 ? available / total * 100 : 0;
     const procList = Array.isArray(processes) ? processes : [];
     const trend = readTrend(values);
@@ -98,14 +106,22 @@ async function atualizar() {
     const memState = availablePct < 10 ? ['Crítica', 'critical'] : availablePct < 20 ? ['Atenção', 'warning'] : ['Normal', 'good'];
     setState('disponivel-estado', memState[0], memState[1]);
     const pressureCard = document.getElementById('pressao-card');
-    pressureCard.className = `kpi-card pressure-card pressure-${pressure.nivel_codigo || 'baixa'}`;
-    document.getElementById('pressao-nivel').textContent = pressure.nivel || 'Indisponível';
-    document.getElementById('pressao-descricao').textContent = pressure.descricao || 'Descrição indisponível para esta leitura.';
-    document.getElementById('pressao-uso').textContent = `${numberFormat.format(pressure.ram_percentual)}%`;
-    document.getElementById('pressao-disponivel').textContent = `${numberFormat.format(pressure.ram_disponivel_gb)} GB`;
-    document.getElementById('pressao-swap').textContent = pressure.swap_percentual === null || pressure.swap_percentual === undefined
-      ? 'Indisponível'
-      : `${numberFormat.format(pressure.swap_percentual)}%`;
+    if (pressure) {
+      pressureCard.className = `kpi-card pressure-card pressure-${pressure.nivel_codigo || 'baixa'}`;
+      document.getElementById('pressao-nivel').textContent = pressure.nivel || 'Indisponível';
+      document.getElementById('pressao-descricao').textContent = pressure.descricao || 'Descrição indisponível para esta leitura.';
+      document.getElementById('pressao-uso').textContent = `${numberFormat.format(pressure.ram_percentual)}%`;
+      document.getElementById('pressao-disponivel').textContent = `${numberFormat.format(pressure.ram_disponivel_gb)} GB`;
+      document.getElementById('pressao-swap').textContent = pressure.swap_percentual === null || pressure.swap_percentual === undefined
+        ? 'Indisponível'
+        : `${numberFormat.format(pressure.swap_percentual)}%`;
+    } else {
+      document.getElementById('pressao-nivel').textContent = 'Indisponível';
+      document.getElementById('pressao-descricao').textContent = 'Reinicie o servidor para carregar a coleta de pressão.';
+      document.getElementById('pressao-uso').textContent = '--%';
+      document.getElementById('pressao-disponivel').textContent = '-- GB';
+      document.getElementById('pressao-swap').textContent = '--%';
+    }
     document.getElementById('tendencia').textContent = trend.name;
     document.getElementById('tendencia-detalhe').textContent = trend.detail;
     setState('tendencia-estado', '', trend.state);
