@@ -6,7 +6,7 @@ const numberFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }
 const percentFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const commonOptions = { responsive: true, maintainAspectRatio: false, animation: false };
 const stabilityChart = new Chart(document.getElementById('grafico-estabilidade'), {
-  type: 'line', data: { labels: [], datasets: [{ label: 'RAM utilizada', data: [], borderColor: '#648cff', backgroundColor: 'rgba(100,140,255,.13)', fill: true, tension: .25, pointRadius: 2, pointHoverRadius: 5 }, { label: 'Picos detectados', data: [], borderColor: '#fb7185', backgroundColor: '#fb7185', pointRadius: 5, showLine: false }] },
+  type: 'line', data: { labels: [], datasets: [{ label: 'RAM utilizada', data: [], borderColor: '#648cff', backgroundColor: 'rgba(100,140,255,.13)', fill: true, tension: .25, pointRadius: 2, pointHoverRadius: 5 }] },
   options: { ...commonOptions, scales: { y: { min: 0, max: 100, title: { display: true, text: 'RAM utilizada (%)' }, ticks: { callback: value => `${value}%` } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } } }, plugins: { tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${percentFormat.format(ctx.raw)}%` } } } }
 });
 const hourlyChart = new Chart(document.getElementById('grafico-memoria'), {
@@ -117,9 +117,9 @@ async function atualizar() {
     setState('tendencia-estado', '', trend.state);
 
     renderRanking(procList);
-    stabilityChart.data.labels = records.map(item => item.horario || '--:--');
-    stabilityChart.data.datasets[0].data = values;
-    stabilityChart.data.datasets[1].data = values.map((value, index) => index > 0 && Math.abs(value - values[index - 1]) >= 8 ? value : null);
+    const graphRecords = records.slice(-10);
+    stabilityChart.data.labels = graphRecords.map(item => item.horario || '--:--');
+    stabilityChart.data.datasets[0].data = graphRecords.map(item => Number(item.ram_percentual));
     stabilityChart.update();
     hourlyChart.data.labels = (Array.isArray(hourly) ? hourly : []).map(item => `${String(item.hora).padStart(2, '0')}:00`);
     hourlyChart.data.datasets[0].data = (Array.isArray(hourly) ? hourly : []).map(item => Number(item.ram_usada_gb));
