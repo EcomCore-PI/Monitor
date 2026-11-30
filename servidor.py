@@ -90,9 +90,8 @@ RECURSOS_PERCENTUAIS = RECURSOS_OBRIGATORIOS
 RECURSOS_COM_ALERTA = RECURSOS_OBRIGATORIOS
 NOMES_RECURSOS_SQL = ", ".join(f"'{nome}'" for nome in RECURSOS)
 
-# Métricas detalhadas de CPU (Individuais/Marco): o monitor_cpu já grava as capturas.
-# Aqui elas só passam pela discretização (normal / ATENCAO / CRITICO) e alertam no Slack.
-METRICAS_CPU_DETALHADA = ("cpu_user", "cpu_iowait", "cpu_steal", "load_1min")
+
+METRICAS_CPU_DETALHADA = ("cpu_iowait", "cpu_steal", "load_1min")
 
 
 # ---------------------------------------------------------------------------
