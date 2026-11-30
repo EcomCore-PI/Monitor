@@ -6,8 +6,8 @@ const numberFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }
 const percentFormat = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 });
 const commonOptions = { responsive: true, maintainAspectRatio: false, animation: false };
 const stabilityChart = new Chart(document.getElementById('grafico-estabilidade'), {
-  type: 'line', data: { labels: [], datasets: [{ label: 'RAM utilizada', data: [], borderColor: '#648cff', backgroundColor: 'rgba(100,140,255,.13)', fill: true, tension: .25, pointRadius: 2, pointHoverRadius: 5 }] },
-  options: { ...commonOptions, scales: { y: { min: 0, max: 100, title: { display: true, text: 'RAM utilizada (%)' }, ticks: { callback: value => `${value}%` } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 8, maxRotation: 0 } } }, plugins: { tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${percentFormat.format(ctx.raw)}%` } } } }
+  type: 'line', data: { labels: [], datasets: [{ label: 'RAM utilizada', data: [], borderColor: '#648cff', backgroundColor: 'rgba(100,140,255,.13)', fill: true, tension: .38, cubicInterpolationMode: 'monotone', pointRadius: ctx => ctx.dataIndex === ctx.dataset.data.length - 1 ? 5 : 3, pointHoverRadius: 7, pointBackgroundColor: ctx => ctx.dataIndex === ctx.dataset.data.length - 1 ? '#ffffff' : '#648cff', pointBorderColor: '#648cff', pointBorderWidth: 2 }] },
+  options: { ...commonOptions, animation: { duration: 650, easing: 'easeOutQuart' }, scales: { y: { min: 0, max: 100, title: { display: true, text: 'RAM utilizada (%)' }, ticks: { callback: value => `${value}%` } }, x: { grid: { display: false }, ticks: { maxTicksLimit: 10, maxRotation: 0, autoSkip: false, font: { size: 9 } } } }, plugins: { tooltip: { callbacks: { title: items => `Captura ${items[0]?.label || ''}`, label: ctx => `${ctx.dataset.label}: ${percentFormat.format(ctx.raw)}%` } } } }
 });
 const hourlyChart = new Chart(document.getElementById('grafico-memoria'), {
   type: 'bar', data: { labels: [], datasets: [{ label: 'RAM usada (GB)', data: [], backgroundColor: '#5685ff', borderRadius: 4 }, { label: 'RAM disponível (GB)', data: [], backgroundColor: '#35c89a', borderRadius: 4 }] },
@@ -25,6 +25,21 @@ function readTrend(values) {
   const delta = last - first; const pct = first > 0 ? delta / first * 100 : 0;
   const direction = delta > 1 ? 'Aumentando' : delta < -1 ? 'Diminuindo' : 'Estável';
   return { name: direction, state: delta > 5 ? 'warning' : 'good', detail: `${delta > 0 ? '+' : ''}${numberFormat.format(pct)}% entre as duas metades do histórico`, growth: delta > 1, pct };
+}
+function escalaUsoRam(values) {
+  if (!values.length) return { min: 0, max: 100 };
+  const floor = Math.min(...values);
+  const ceiling = Math.max(...values);
+  const range = ceiling - floor;
+  const padding = Math.max(3, range * 0.25);
+  let min = Math.max(0, Math.floor(floor - padding));
+  let max = Math.min(100, Math.ceil(ceiling + padding));
+  if (max - min < 10) {
+    const center = (floor + ceiling) / 2;
+    min = Math.max(0, Math.floor(center - 5));
+    max = Math.min(100, Math.ceil(center + 5));
+  }
+  return { min, max };
 }
 function nomeAplicativo(nome) {
   return String(nome || 'Aplicativo sem nome').replace(/\.exe$/i, '').replace(/[_-]+/g, ' ');
@@ -128,9 +143,16 @@ async function atualizar() {
 
     renderRanking(procList);
     const graphRecords = records.slice(-10);
-    stabilityChart.data.labels = graphRecords.map(item => item.horario || '--:--');
-    stabilityChart.data.datasets[0].data = graphRecords.map(item => Number(item.ram_percentual));
-    stabilityChart.update();
+    const lastGraphCapture = graphRecords.at(-1);
+    const graphVersion = lastGraphCapture ? `${lastGraphCapture.horario}:${lastGraphCapture.ram_percentual}` : '';
+    if (graphVersion !== stabilityChart.$captureVersion) {
+      stabilityChart.$captureVersion = graphVersion;
+      stabilityChart.data.labels = graphRecords.map(item => item.horario || '--:--');
+      const graphValues = graphRecords.map(item => Number(item.ram_percentual));
+      stabilityChart.data.datasets[0].data = graphValues;
+      Object.assign(stabilityChart.options.scales.y, escalaUsoRam(graphValues));
+      stabilityChart.update();
+    }
     hourlyChart.data.labels = (Array.isArray(hourly) ? hourly : []).map(item => `${String(item.hora).padStart(2, '0')}:00`);
     hourlyChart.data.datasets[0].data = (Array.isArray(hourly) ? hourly : []).map(item => Number(item.ram_usada_gb));
     hourlyChart.data.datasets[1].data = (Array.isArray(hourly) ? hourly : []).map(item => Number(item.ram_disponivel_gb));

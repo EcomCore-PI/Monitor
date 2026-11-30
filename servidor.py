@@ -570,6 +570,7 @@ def gravar_capturas(dados):
 
 def loop_gravacao():
     while True:
+        inicio_ciclo = time.monotonic()
         try:
             dados = coletar_dados()
             alertas_novos = gravar_capturas(dados)
@@ -594,7 +595,8 @@ def loop_gravacao():
             print(f"[OK] {TIPO_MONITOR} | {resumo} gravados no banco.")
         except Exception as erro:
             print(f"[ERRO] Não foi possível gravar a coleta: {erro}")
-        time.sleep(INTERVALO_GRAVACAO)
+        tempo_restante = INTERVALO_GRAVACAO - (time.monotonic() - inicio_ciclo)
+        time.sleep(max(0, tempo_restante))
 
 
 def loop_gravacao_rede():
