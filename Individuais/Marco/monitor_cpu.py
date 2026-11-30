@@ -178,7 +178,7 @@ def _filtro_cpu():
     return sql, METRICAS_CPU_DESCRICOES * 2
 
 
-def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
+def buscar_dados_relatorio_cpu(config_banco, id_servidor, minutos=5):
     filtro, parametros_filtro = _filtro_cpu()
     conexao = mysql.connector.connect(**config_banco)
     cursor = None
@@ -202,14 +202,14 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             JOIN captura cap ON cap.fk_especificacao_tecnica = et.id
-                 AND cap.horario >= NOW() - INTERVAL %s HOUR
+                 AND cap.horario >= NOW() - INTERVAL %s MINUTE
             WHERE et.fk_servidor = %s
               AND et.ativo = 1
               AND {filtro}
             GROUP BY et.id, c.descricao, tc.nome, m.limite_atencao, m.limite_critico
             ORDER BY et.id
             """,
-            (horas, id_servidor, *parametros_filtro),
+            (minutos, id_servidor, *parametros_filtro),
         )
         metricas = cursor.fetchall()
 
@@ -222,12 +222,12 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
             JOIN componente c ON c.id = et.fk_componente
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             WHERE et.fk_servidor = %s
-              AND a.data >= NOW() - INTERVAL %s HOUR
+              AND a.data >= NOW() - INTERVAL %s MINUTE
               AND {filtro}
             GROUP BY c.descricao, tc.nome, a.nivel
             ORDER BY c.descricao, a.nivel
             """,
-            (id_servidor, horas, *parametros_filtro),
+            (id_servidor, minutos, *parametros_filtro),
         )
         alertas = cursor.fetchall()
 
@@ -313,12 +313,12 @@ def enviar_relatorio_slack(webhook_url, texto):
 
 
 def gerar_e_enviar_relatorio_cpu(
-    config_banco, id_servidor, webhook_url=None, horas=24,
+    config_banco, id_servidor, webhook_url=None, minutos=5,
     enviar=True, forcar=False, pasta="relatorios",
 ):
     """Monta o relatório, salva em .txt e (se permitido) envia ao Slack. Devolve o texto."""
     agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_cpu(
-        config_banco, id_servidor, horas
+        config_banco, id_servidor, minutos
     )
     texto = formatar_relatorio_cpu(id_servidor, 5, agora, metricas, alertas)
 
@@ -361,7 +361,7 @@ if __name__ == "__main__":
     #   python Individuais/Marco/monitor_cpu.py --relatorio --horas 6 --nao-enviar
     parser = argparse.ArgumentParser(description="Relatorio das metricas de CPU")
     parser.add_argument("--relatorio", action="store_true", help="gera o relatorio de CPU")
-    parser.add_argument("--horas", type=int, default=24, help="periodo (padrao 24 h)")
+    parser.add_argument("--minutos", type=int, default=5, help="periodo em minutos (padrao 5 min)")
     parser.add_argument("--nao-enviar", action="store_true", help="nao envia ao Slack")
     parser.add_argument("--forcar", action="store_true", help="envia mesmo com slack.status = 0")
     parser.add_argument("--pasta", default="relatorios", help="pasta do .txt")
@@ -395,7 +395,7 @@ if __name__ == "__main__":
         config_banco,
         int(env["ID_SERVIDOR"]),
         env.get("SLACK_WEBHOOK_URL"),
-        horas=args.horas,
+        minutos=args.minutos,
         enviar=not args.nao_enviar,
         forcar=args.forcar,
         pasta=args.pasta,
