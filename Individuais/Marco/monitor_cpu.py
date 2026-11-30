@@ -320,7 +320,7 @@ def gerar_e_enviar_relatorio_cpu(
     agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_cpu(
         config_banco, id_servidor, minutos
     )
-    texto = formatar_relatorio_cpu(id_servidor, 5, agora, metricas, alertas)
+    texto = formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas)
 
     os.makedirs(pasta, exist_ok=True)
     arquivo = os.path.join(
