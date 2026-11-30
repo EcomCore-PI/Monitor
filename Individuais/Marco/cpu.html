@@ -31,13 +31,19 @@
                 <li class="nav-item active" onclick="window.location.href='cpu.html'">
                     <span>CPU (Marco)</span>
                 </li>
-                <li class="nav-item" onclick="window.location.href='../Jo%C3%A3o-Miguel/memoria.html'"><span>Memória RAM (João Miguel)</span></li>
-                <li class="nav-item" onclick="window.location.href='../Ana-Clara/disco.html'"><span>Disco (Ana-Clara)</span></li>
-                <li class="nav-item" onclick="window.location.href='../Matheus/rede.html'"><span>Rede (Matheus)</span></li>
-            <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'"><span>Financeiro (Isabelle)</span></li></ul>
+                <li class="nav-item" onclick="window.location.href='../Jo%C3%A3o-Miguel/memoria.html'"><span>Memória RAM
+                        (João Miguel)</span></li>
+                <li class="nav-item" onclick="window.location.href='../Ana-Clara/disco.html'"><span>Disco
+                        (Ana-Clara)</span></li>
+                <li class="nav-item" onclick="window.location.href='../Matheus/rede.html'"><span>Rede (Matheus)</span>
+                </li>
+                <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'"><span>Financeiro
+                        (Isabelle)</span></li>
+            </ul>
         </div>
         <div class="sidebar-actions">
-            <a class="btn-support" href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9">
+            <a class="btn-support"
+                href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9">
                 <span>Suporte</span>
             </a>
             <button class="btn-logout" onclick="logout()">
@@ -99,7 +105,8 @@
                         <p>Distribuição individual dos núcleos lógicos</p>
                     </header>
                     <div class="chart-container">
-                        <canvas id="graficoCpuNucleos" role="img" aria-label="Gráfico de uso por núcleo de CPU"></canvas>
+                        <canvas id="graficoCpuNucleos" role="img"
+                            aria-label="Gráfico de uso por núcleo de CPU"></canvas>
                     </div>
                 </article>
             </section>
@@ -131,28 +138,6 @@
             </aside>
         </div>
     </main>
-
-    <script>
-        document.addEventListener('DOMContentLoaded', () => {
-            const nomeSalvo = sessionStorage.getItem('NOME_USUARIO') || localStorage.getItem('NOME_USUARIO');
-            if (nomeSalvo) {
-                document.getElementById('nomeAnalista').innerText = nomeSalvo;
-            }
-
-            const params = new URLSearchParams(window.location.search);
-            const idServidor = params.get('servidor') || params.get('id_servidor');
-            if (idServidor) {
-                document.getElementById('tituloServidorCpu').textContent = `Monitoramento de CPU · Servidor ${idServidor}`;
-            }
-        });
-
-        function logout() {
-            sessionStorage.clear();
-            localStorage.clear();
-            window.history.back();
-        }
-    </script>
-    <script src="../../config.js"></script>
     <script src="cpu.js"></script>
 </body>
 
