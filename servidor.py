@@ -10,7 +10,11 @@ import urllib.request
 from importlib import import_module
 import mysql.connector
 import psutil
-from Individuais.Marco.monitor_cpu import gravar_metricas_cpu, buscar_metricas_cpu
+from Individuais.Marco.monitor_cpu import (
+    gravar_metricas_cpu,
+    buscar_metricas_cpu,
+    gerar_e_enviar_relatorio_cpu,
+)
 
 monitor_memoria = import_module("Individuais.João-Miguel.monitor_memoria")
 monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
@@ -604,6 +608,17 @@ def loop_gravacao_rede():
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
 
+def loop_relatorio_cpu(horas=24):
+    while True:
+        time.sleep(horas * 3600)
+        try:
+            gerar_e_enviar_relatorio_cpu(
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, horas=horas
+            )
+        except Exception as erro:
+            print(f"[ERRO] Relatório de CPU falhou: {erro}")
+
+
 # ---------------------------------------------------------------------------
 # APIs consumidas pela página servida neste mesmo processo Python.
 # ---------------------------------------------------------------------------
@@ -928,6 +943,8 @@ if __name__ == "__main__":
             monitor_disco.preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
         if "CPU" in RECURSOS_ATIVOS or "Rede Recebida" in RECURSOS_ATIVOS:
             preparar_especificacoes()
+        if "CPU" in RECURSOS_ATIVOS:
+            threading.Thread(target=loop_relatorio_cpu, daemon=True).start()
         if "Rede Recebida" in RECURSOS_ATIVOS or "Rede Enviada" in RECURSOS_ATIVOS:
             monitor_rede.preparar_especificacoes_rede(CONFIG_BANCO, ID_SERVIDOR)
             threading.Thread(target=loop_gravacao_rede, daemon=True).start()
