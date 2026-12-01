@@ -1027,6 +1027,20 @@ class Servidor(SimpleHTTPRequestHandler):
                 )
             return
 
+        if caminho == "/metricas/disco/previsao":
+            try:
+                dados_previsao = carregar_monitor_disco().buscar_previsao_disco(
+                    CONFIG_BANCO, id_servidor
+                )
+                self.responder_json(dados_previsao)
+            except Exception as erro:
+                print(f"[ERRO] Consulta de previsão de disco falhou: {erro}")
+                self.responder_json(
+                    {"erro": "Não foi possível calcular a previsão de esgotamento."},
+                    503,
+                )
+            return
+        
         if caminho == "/metricas/rede":
             try:
                 dados_rede = monitor_rede.buscar_metricas_rede(CONFIG_BANCO, id_servidor)
