@@ -120,6 +120,15 @@ METRICAS_CPU_DETALHADA = (
     "ctx_switches_seg",
 )
 
+ROTULOS_ALERTA_SLACK = {
+    "CPU": ("CPU Total", "sobrecarga geral de processamento"),
+    "cpu_iowait": ("Espera de E/S (IOWait)", "gargalo de leitura/escrita em disco ou banco"),
+    "cpu_steal": ("Espera do Hypervisor (Steal)", "contencao de vCPU na instancia AWS EC2"),
+    "load_1min": ("Media de Carga (1 min)", "fila de processos aguardando execucao"),
+    "agente_cpu_percent": ("Overhead do Agente", "consumo elevado do coletor Python (RNF13)"),
+    "ctx_switches_seg": ("Trocas de Contexto", "excesso de alternancia entre threads/requisicoes"),
+}
+
 
 # ---------------------------------------------------------------------------
 # Tipo de monitoramento desta instância.
@@ -484,10 +493,19 @@ def enviar_slack(alerta):
         return
 
     icone = "🔴" if alerta["nivel"] == "CRITICO" else "⚠️"
+    nome_amigavel, contexto = ROTULOS_ALERTA_SLACK.get(
+        alerta["tipo"], (alerta["tipo"], "")
+    )
+    casas = (
+        0 if alerta["tipo"] == "ctx_switches_seg"
+        else (2 if alerta["tipo"] == "agente_cpu_percent" else 1)
+    )
+    sufixo_contexto = f" — _{contexto}_" if contexto else ""
+
     texto = (
         f"{icone} *{alerta['nivel']}* no servidor {ID_SERVIDOR}: "
-        f"{alerta['tipo']} em {alerta['valor']:.1f}{alerta['unidade']} "
-        f"(limite de {alerta['nivel'].lower()}: {alerta['limite']:.1f}{alerta['unidade']})"
+        f"*{nome_amigavel}* em {alerta['valor']:.{casas}f}{alerta['unidade']} "
+        f"(limite: {alerta['limite']:.{casas}f}{alerta['unidade']}){sufixo_contexto}"
     )
 
     try:

@@ -22,6 +22,21 @@ METRICAS_CPU_DESCRICOES = (
     "cpu_nucleo_3",
 )
 
+NOMES_AMIGAVEIS_CPU = {
+    "cpu_user": "CPU User (%)",
+    "cpu_system": "CPU System (%)",
+    "cpu_iowait": "Espera I/O (%)",
+    "cpu_steal": "Steal Hypervisor (%)",
+    "cpu_idle": "Cap. Livre (%)",
+    "load_1min": "Media Carga (1m)",
+    "ctx_switches_seg": "Trocas Contexto/s",
+    "agente_cpu_percent": "Overhead Agente (%)",
+    "cpu_nucleo_0": "Nucleo 0 (%)",
+    "cpu_nucleo_1": "Nucleo 1 (%)",
+    "cpu_nucleo_2": "Nucleo 2 (%)",
+    "cpu_nucleo_3": "Nucleo 3 (%)",
+}
+
 # Estado em memória para calcular taxa por segundo e overhead do próprio agente (RNF13)
 _PROCESSO_ATUAL = psutil.Process(os.getpid())
 _PROCESSO_ATUAL.cpu_percent(interval=None)
@@ -301,20 +316,29 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, minutos=5):
 
 def formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas):
     linhas = [
-        f"Relatorio de CPU - servidor {id_servidor} - ultimos {minutos} min ({agora:%d/%m/%Y %H:%M})",
+        f"Relatorio de CPU - Servidor {id_servidor} - Ultimos {minutos} min ({agora:%d/%m/%Y %H:%M})",
         "",
     ]
 
     def nome_da_metrica(descricao):
-        return descricao if descricao in METRICAS_CPU_DESCRICOES else "CPU (%)"
+        return NOMES_AMIGAVEIS_CPU.get(descricao, "CPU Total (%)")
+
+    def formatar_valor(descricao, valor):
+        val = float(valor)
+        if descricao == "ctx_switches_seg":
+            return f"{val:>8.0f}"
+        if descricao == "agente_cpu_percent":
+            return f"{val:>8.2f}"
+        return f"{val:>8.1f}"
 
     if not metricas:
         linhas.append("Sem capturas no periodo.")
     else:
         linhas.append(
-            f"{'Metrica':<18}{'Amost.':>7}{'Min':>8}{'Media':>8}{'Max':>8}{'%>Aten.':>9}  Nivel"
+            f"{'Metrica':<21}{'Amost.':>7}{'Min':>8}{'Media':>8}{'Max':>8}{'%>Aten.':>9}  Nivel"
         )
         for m in metricas:
+            desc = m["descricao"]
             amostras = int(m["amostras"])
             acima_atencao = int(m["acima_atencao"] or 0)
             acima_critico = int(m["acima_critico"] or 0)
@@ -325,10 +349,13 @@ def formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas):
                 nivel = "ATENCAO"
             else:
                 nivel = "ok"
+
             linhas.append(
-                f"{nome_da_metrica(m['descricao']):<18}{amostras:>7}"
-                f"{float(m['minimo']):>8.1f}{float(m['media']):>8.1f}"
-                f"{float(m['maximo']):>8.1f}{pct:>8.1f}%  {nivel}"
+                f"{nome_da_metrica(desc):<21}{amostras:>7}"
+                f"{formatar_valor(desc, m['minimo'])}"
+                f"{formatar_valor(desc, m['media'])}"
+                f"{formatar_valor(desc, m['maximo'])}"
+                f"{pct:>8.1f}%  {nivel}"
             )
 
     linhas.append("")
@@ -342,7 +369,7 @@ def formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas):
                 f"{int(a['quantidade'])} {a['nivel']}"
             )
         for nome, itens in por_metrica.items():
-            linhas.append(f"  {nome}: {', '.join(itens)}")
+            linhas.append(f"  - {nome}: {', '.join(itens)}")
 
     return "\n".join(linhas)
 
