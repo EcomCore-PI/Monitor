@@ -154,36 +154,164 @@ def _prever_janela(pontos, usado_atual, total_gb, limite_gb, dias_janela):
  return resultado
 
 def buscar_previsao_disco(config_banco, id_servidor):
- """Previsão de esgotamento por regressão linear sobre o histórico da tabela captura.
+    """Prevê o esgotamento do disco utilizando regressão linear do histórico."""
 
- Usa o MENOR uso de cada hora (reduz o efeito de dente de serra de logs/temporários) e
- calcula duas janelas (7 e 30 dias), devolvendo a mais pessimista (menos dias restantes).
- """
- conexao = mysql.connector.connect(**config_banco); cursor = None
- try:
-  cursor = conexao.cursor(dictionary=True)
-  cursor.execute("SELECT cap.valor FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s ORDER BY cap.horario DESC,cap.id DESC LIMIT 1", (id_servidor, 'Disco total (GB)'))
-  linha = cursor.fetchone()
-  if not linha or float(linha['valor']) <= 0: return {'status': 'sem_dados'}
-  total_gb = float(linha['valor']); limite_gb = total_gb * LIMITE_PREVISAO
-  cursor.execute("SELECT t, MIN(usado) AS usado FROM (SELECT FLOOR(UNIX_TIMESTAMP(cap.horario)/3600)*3600 AS t, cap.valor AS usado FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s AND cap.horario >= NOW() - INTERVAL 30 DAY) horas GROUP BY t ORDER BY t", (id_servidor, 'Disco usado (GB)'))
-  pontos = [(float(r['t']), float(r['usado'])) for r in cursor.fetchall()]
-  if not pontos: return {'status': 'sem_dados'}
-  usado_atual = pontos[-1][1]
-  base = {'usado_gb': round(usado_atual, 2), 'total_gb': round(total_gb, 2), 'percentual': round(usado_atual / total_gb * 100, 1)}
-  fim = pontos[-1][0]
-  candidatos = []
-  for dias in (7, 30):
-   r = _prever_janela([p for p in pontos if p[0] >= fim - dias * 86400], usado_atual, total_gb, limite_gb, dias)
-   if r: candidatos.append(r)
-  if not candidatos: return {**base, 'status': 'coletando', 'base_dias': round((fim - pontos[0][0]) / 86400.0, 2)}
-  if usado_atual >= limite_gb: return {**base, 'status': 'cheio', 'dias_restantes': 0.0}
-  crescentes = [c for c in candidatos if c['dias_restantes'] is not None]
-  if not crescentes: return {**base, **candidatos[0], 'status': 'estavel', 'dias_restantes': None}
-  escolhido = min(crescentes, key=lambda c: c['dias_restantes'])
-  escolhido['dias_restantes'] = round(escolhido['dias_restantes'], 1)
-  confiavel = escolhido['r2'] >= 0.5 and escolhido['base_dias'] >= 3
-  return {**base, **escolhido, 'status': 'ok', 'confiavel': confiavel}
- finally:
-  if cursor: cursor.close()
-  conexao.close()
+    conexao = mysql.connector.connect(**config_banco)
+    cursor = None
+
+    try:
+        cursor = conexao.cursor(dictionary=True)
+
+        # 1. Busca a capacidade total do disco
+        cursor.execute("""
+            SELECT cap.valor
+            FROM captura cap
+            JOIN especificacao_tecnica et
+                ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c
+                ON c.id = et.fk_componente
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao = %s
+            ORDER BY cap.horario DESC, cap.id DESC
+            LIMIT 1
+        """, (id_servidor, 'Disco total (GB)'))
+
+        linha_total = cursor.fetchone()
+
+        if not linha_total or float(linha_total['valor']) <= 0:
+            return {'status': 'sem_dados'}
+
+        total_gb = float(linha_total['valor'])
+        limite_gb = total_gb * LIMITE_PREVISAO
+
+        # 2. Busca histórico de utilização dos últimos 30 dias
+        cursor.execute("""
+            SELECT cap.valor, cap.horario
+            FROM captura cap
+            JOIN especificacao_tecnica et
+                ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c
+                ON c.id = et.fk_componente
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao = %s
+              AND cap.horario >= DATE_SUB(NOW(), INTERVAL 30 DAY)
+            ORDER BY cap.horario ASC, cap.id ASC
+        """, (id_servidor, 'Disco usado (GB)'))
+
+        registros = cursor.fetchall()
+
+        if not registros:
+            return {'status': 'sem_dados'}
+
+        # 3. Agrupa por hora, mantendo o menor valor de uso de cada hora
+        agrupados = {}
+
+        for registro in registros:
+            horario = registro['horario']
+            usado = float(registro['valor'])
+
+            hora = horario.replace(minute=0, second=0, microsecond=0)
+
+            if hora not in agrupados:
+                agrupados[hora] = usado
+            else:
+                agrupados[hora] = min(agrupados[hora], usado)
+
+        pontos = sorted(
+            [(hora.timestamp(), usado) for hora, usado in agrupados.items()],
+            key=lambda p: p[0]
+        )
+
+        if not pontos:
+            return {'status': 'sem_dados'}
+
+        usado_atual = float(registros[-1]['valor'])
+
+        base = {
+            'usado_gb': round(usado_atual, 2),
+            'total_gb': round(total_gb, 2),
+            'percentual': round(usado_atual / total_gb * 100, 1)
+        }
+
+        fim = pontos[-1][0]
+        candidatos = []
+
+        # 4. Calcula previsões para as janelas de 7 e 30 dias
+        for dias in (7, 30):
+            pontos_janela = [
+                p for p in pontos
+                if p[0] >= fim - dias * 86400
+            ]
+
+            resultado = _prever_janela(
+                pontos_janela,
+                usado_atual,
+                total_gb,
+                limite_gb,
+                dias
+            )
+
+            if resultado:
+                candidatos.append(resultado)
+
+        # 5. Histórico insuficiente
+        if not candidatos:
+            return {
+                **base,
+                'status': 'coletando',
+                'base_dias': round(
+                    (fim - pontos[0][0]) / 86400.0, 2
+                )
+            }
+
+        # 6. Disco já atingiu capacidade
+        if usado_atual >= limite_gb:
+            return {
+                **base,
+                'status': 'cheio',
+                'dias_restantes': 0.0
+            }
+
+        # 7. Se não existe crescimento, considera estável
+        crescentes = [
+            c for c in candidatos
+            if c['dias_restantes'] is not None
+        ]
+
+        if not crescentes:
+            return {
+                **base,
+                **candidatos[0],
+                'status': 'estavel',
+                'dias_restantes': None
+            }
+
+        # 8. Seleciona a previsão mais pessimista
+        escolhido = min(
+            crescentes,
+            key=lambda c: c['dias_restantes']
+        )
+
+        escolhido['dias_restantes'] = round(
+            escolhido['dias_restantes'], 1
+        )
+
+        confiavel = (
+            escolhido['r2'] >= 0.5
+            and escolhido['base_dias'] >= 3
+        )
+
+        return {
+            **base,
+            **escolhido,
+            'status': 'ok',
+            'confiavel': confiavel
+        }
+
+    finally:
+        if cursor:
+            cursor.close()
+
+        conexao.close()
