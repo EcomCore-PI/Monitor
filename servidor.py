@@ -1033,10 +1033,18 @@ class Servidor(SimpleHTTPRequestHandler):
                     CONFIG_BANCO, id_servidor
                 )
                 self.responder_json(dados_previsao)
+
             except Exception as erro:
-                print(f"[ERRO] Consulta de previsão de disco falhou: {erro}")
+                import traceback
+
+                print("[ERRO] Consulta de previsão de disco falhou:", flush=True)
+                traceback.print_exc()
+
                 self.responder_json(
-                    {"erro": "Não foi possível calcular a previsão de esgotamento."},
+                    {
+                        "erro": "Não foi possível calcular a previsão de esgotamento.",
+                        "detalhe": f"{type(erro).__name__}: {erro}",
+                    },
                     503,
                 )
             return
