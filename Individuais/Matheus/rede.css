@@ -1,50 +1,78 @@
+/* Layout de rede: uma tela, gráficos horizontais empilhados. */
 .rede-page {
-  display: block;
-  height: auto;
-  min-height: 100vh;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 10px;
+  height: 100vh;
+  height: 100dvh;
+  min-height: 0;
+  padding: 16px 22px;
+  overflow: hidden;
 }
 
-.rede-layout {
-  align-items: start;
-  grid-template-columns: minmax(0, 1.65fr) minmax(300px, 0.8fr);
+.rede-page .header,
+.rede-page .metrics-status { margin: 0; }
+.rede-page .header h2 { font-size: 1.4rem; }
+.rede-page .kpi-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
 }
+.rede-page .kpi-card { padding: 12px 14px; }
+.rede-page .kpi-label { font-size: .95rem; }
+.rede-page .kpi-value { margin-top: 5px; font-size: clamp(1.5rem, 2.3vw, 2.3rem); }
+.rede-page .kpi-description { margin-top: 3px; font-size: .8rem; }
+.rede-page .kpi-detail { margin-top: 5px; font-size: .75rem; line-height: 1.3; }
 
+.rede-page .rede-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2.1fr) minmax(260px, 1fr);
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+  min-width: 0;
+}
 .rede-charts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 10px;
   min-width: 0;
+  min-height: 0;
 }
-
 .rede-charts .chart-card {
-  min-height: 340px;
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  padding: 10px 14px;
 }
-
+.rede-charts .chart-heading { flex: 0 0 auto; margin-bottom: 4px; }
+.rede-charts .chart-heading p { margin-top: 2px; }
 .rede-charts .chart-container {
-  flex: 1 1 auto;
-  height: 280px;
-  min-height: 260px;
+  position: relative;
+  flex: 1 1 0;
+  height: 0;
+  min-height: 0;
+  min-width: 0;
+  width: 100%;
 }
-
-.table-spaced {
-  margin-top: 12px;
-}
-
 .rede-layout > .alerts-panel {
-  height: auto;
-  max-height: 320px;
   display: flex;
   flex-direction: column;
-  min-height: 220px;
+  min-height: 0;
+  max-height: none;
+  padding: 12px;
 }
-
 .rede-layout .alerts-table-wrapper {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  margin-top: 12px;
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  margin-top: 8px;
 }
+.rede-layout .alerts-table th,
+.rede-layout .alerts-table td { padding: 8px 5px; overflow-wrap: anywhere; }
+.rede-layout .alerts-table th { position: sticky; top: 0; z-index: 1; }
 
 /* Unidade ao lado do valor dos KPIs */
 .kpi-unit {
@@ -87,23 +115,11 @@
   background: #3b82f61a;
 }
 
-@media (max-width: 1199px) {
-  .rede-layout {
-    grid-template-columns: 1fr;
-  }
-
-  .rede-layout > .alerts-panel {
-    max-height: 280px;
-  }
-}
-
-@media (max-width: 600px) {
-  .rede-charts .chart-card {
-    min-height: 300px;
-  }
-
-  .rede-charts .chart-container {
-    height: 240px;
-    min-height: 220px;
-  }
+/* Em telas muito estreitas ou baixas, prioriza a leitura em vez de cortar dados. */
+@media (max-width: 800px), (max-height: 480px) {
+  .rede-page { height: auto; min-height: 100vh; overflow: visible; grid-template-rows: auto; }
+  .rede-page .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rede-page .rede-layout { grid-template-columns: minmax(0, 1fr); }
+  .rede-charts { grid-template-rows: repeat(2, 240px); }
+  .rede-layout > .alerts-panel { max-height: 300px; }
 }
