@@ -444,9 +444,7 @@ def formatar_relatorio_memoria(
         f"Periodo: ultimos {minutos} minutos",
         f"Data: {agora:%d/%m/%Y %H:%M}",
         "",
-        "=" * 55,
         "1. RESUMO DAS METRICAS DE RAM",
-        "=" * 55,
     ]
 
     if not metricas:
@@ -490,9 +488,7 @@ def formatar_relatorio_memoria(
     # Pressão atual da RAM
     linhas.extend([
         "",
-        "=" * 55,
         "2. PRESSAO ATUAL DA RAM",
-        "=" * 55,
         f"Nivel: {pressao['nivel']}",
         f"Descricao: {pressao['descricao']}",
         f"Uso de RAM: {pressao['ram_percentual']:.1f}%",
@@ -525,9 +521,7 @@ def formatar_relatorio_memoria(
     # Aplicativos que mais consomem RAM
     linhas.extend([
         "",
-        "=" * 55,
         "3. APLICATIVOS QUE MAIS CONSOMEM RAM",
-        "=" * 55,
     ])
 
     if not processos:
@@ -543,9 +537,7 @@ def formatar_relatorio_memoria(
     # Alertas do período
     linhas.extend([
         "",
-        "=" * 55,
         "4. ALERTAS DO PERIODO",
-        "=" * 55,
     ])
 
     if not alertas:
@@ -563,9 +555,7 @@ def formatar_relatorio_memoria(
 
     linhas.extend([
         "",
-        "=" * 55,
-        "FIM DO RELATORIO",
-        "=" * 55,
+        "",
     ])
 
     return "\n".join(linhas)
