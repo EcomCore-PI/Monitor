@@ -141,15 +141,29 @@ COLETAR = COLETAR and bool(RECURSOS_ATIVOS)
 # Coleta na máquina onde este programa está rodando
 # ---------------------------------------------------------------------------
 def coletar_metricas_rede_instancia():
+    caminho_jar = os.path.join(PASTA_ATUAL, "network-monitor.jar")
     caminho_java = os.environ.get("NETWORK_MONITOR_CLASS_PATH")
-    if caminho_java:
+
+    if os.path.isfile(caminho_jar):
+        comando_java = ["java", "-jar", caminho_jar]
+
+    elif caminho_java:
         comando_java = ["java", "-cp", caminho_java, "NetworkMonitor"]
+
     else:
-        caminho_fonte = os.path.join(PASTA_ATUAL, "Individuais", "Matheus", "NetworkMonitor.java")
+        caminho_fonte = os.path.join(
+            PASTA_ATUAL, "Individuais", "Matheus", "NetworkMonitor.java"
+        )
         comando_java = ["java", caminho_fonte]
+
     processo = subprocess.run(
-        comando_java, capture_output=True, text=True, check=True, timeout=20
+        comando_java,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20
     )
+
     return json.loads(processo.stdout.strip().splitlines()[-1])
 
 
