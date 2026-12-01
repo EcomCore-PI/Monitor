@@ -5,6 +5,9 @@ import mysql.connector
 from datetime import datetime
 from threading import Lock
 from time import monotonic
+import os
+import json
+import urllib.request
 
 
 METRICAS_MEMORIA = {
@@ -332,3 +335,322 @@ def buscar_comparativo_memoria_por_hora(config_banco, id_servidor):
         if cursor is not None:
             cursor.close()
         conexao.close()
+
+
+
+# ---------------------------------------------------------------------------
+# Relatório das métricas de memória RAM com envio ao Slack
+# ---------------------------------------------------------------------------
+
+LIMITE_SLACK = 3500
+
+
+def buscar_dados_relatorio_memoria(config_banco, id_servidor, minutos=5):
+    """Busca métricas históricas, alertas e situação atual da memória RAM."""
+
+    descricoes = tuple(item[0] for item in METRICAS_MEMORIA.values())
+    marcadores = ", ".join(["%s"] * len(descricoes))
+
+    conexao = mysql.connector.connect(**config_banco)
+    cursor = None
+
+    try:
+        cursor = conexao.cursor(dictionary=True)
+
+        cursor.execute("SELECT NOW() AS agora")
+        agora = cursor.fetchone()["agora"]
+
+        # Métricas históricas de RAM
+        cursor.execute(
+            f"""
+            SELECT c.descricao,
+                   COUNT(cap.id) AS amostras,
+                   MIN(cap.valor) AS minimo,
+                   AVG(cap.valor) AS media,
+                   MAX(cap.valor) AS maximo,
+                   SUM(m.limite_atencao > 0
+                       AND cap.valor >= m.limite_atencao) AS acima_atencao,
+                   SUM(m.limite_critico > 0
+                       AND cap.valor >= m.limite_critico) AS acima_critico
+            FROM especificacao_tecnica et
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN metrica m ON m.id = et.fk_metrica
+            JOIN captura cap
+                 ON cap.fk_especificacao_tecnica = et.id
+                AND cap.horario >= NOW() - INTERVAL %s MINUTE
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao IN ({marcadores})
+            GROUP BY et.id, c.descricao,
+                     m.limite_atencao, m.limite_critico
+            ORDER BY et.id
+            """,
+            (minutos, id_servidor, *descricoes),
+        )
+        metricas = cursor.fetchall()
+
+        # Alertas registrados no período
+        cursor.execute(
+            f"""
+            SELECT c.descricao,
+                   a.nivel,
+                   COUNT(*) AS quantidade
+            FROM alerta a
+            JOIN captura cap ON cap.id = a.fk_captura
+            JOIN especificacao_tecnica et
+                 ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c ON c.id = et.fk_componente
+            WHERE et.fk_servidor = %s
+              AND a.data >= NOW() - INTERVAL %s MINUTE
+              AND c.descricao IN ({marcadores})
+            GROUP BY c.descricao, a.nivel
+            ORDER BY c.descricao, a.nivel
+            """,
+            (id_servidor, minutos, *descricoes),
+        )
+        alertas = cursor.fetchall()
+
+        # Verifica se o envio ao Slack está habilitado
+        try:
+            cursor.execute(
+                "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1",
+                (id_servidor,),
+            )
+            linha = cursor.fetchone()
+            slack_ativo = True if linha is None else bool(linha["status"])
+        except mysql.connector.Error:
+            slack_ativo = True
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+    # Dados atuais de RAM, pressão e processos
+    dados_ram = coletar_dados_memoria()
+    pressao = coletar_pressao_memoria(dados_ram)
+    processos = coletar_processos_memoria(limite=5)
+
+    return agora, metricas, alertas, pressao, processos, slack_ativo
+
+
+def formatar_relatorio_memoria(
+    id_servidor, minutos, agora, metricas, alertas, pressao, processos
+):
+    """Formata o relatório de memória RAM em texto."""
+
+    linhas = [
+        f"RELATORIO DE MEMORIA RAM - SERVIDOR {id_servidor}",
+        f"Periodo: ultimos {minutos} minutos",
+        f"Data: {agora:%d/%m/%Y %H:%M}",
+        "",
+        "=" * 55,
+        "1. RESUMO DAS METRICAS DE RAM",
+        "=" * 55,
+    ]
+
+    if not metricas:
+        linhas.append("Sem capturas de memoria no periodo.")
+    else:
+        for m in metricas:
+            amostras = int(m["amostras"] or 0)
+
+            if not amostras:
+                continue
+
+            descricao = m["descricao"]
+            minimo = float(m["minimo"])
+            media = float(m["media"])
+            maximo = float(m["maximo"])
+
+            acima_atencao = int(m["acima_atencao"] or 0)
+            acima_critico = int(m["acima_critico"] or 0)
+
+            percentual_atencao = (
+                100 * acima_atencao / amostras if amostras else 0
+            )
+
+            if acima_critico:
+                nivel = "CRITICO"
+            elif acima_atencao:
+                nivel = "ATENCAO"
+            else:
+                nivel = "OK"
+
+            linhas.append(
+                f"\n{descricao}"
+                f"\n  Amostras: {amostras}"
+                f"\n  Minimo: {minimo:.2f}"
+                f"\n  Media: {media:.2f}"
+                f"\n  Maximo: {maximo:.2f}"
+                f"\n  Acima da atencao: {percentual_atencao:.1f}%"
+                f"\n  Nivel: {nivel}"
+            )
+
+    # Pressão atual da RAM
+    linhas.extend([
+        "",
+        "=" * 55,
+        "2. PRESSAO ATUAL DA RAM",
+        "=" * 55,
+        f"Nivel: {pressao['nivel']}",
+        f"Descricao: {pressao['descricao']}",
+        f"Uso de RAM: {pressao['ram_percentual']:.1f}%",
+        f"RAM disponivel: {pressao['ram_disponivel_gb']:.2f} GB",
+        f"RAM total: {pressao['ram_total_gb']:.2f} GB",
+    ])
+
+    if pressao["swap_percentual"] is not None:
+        linhas.append(
+            f"Swap utilizada: {pressao['swap_percentual']:.1f}%"
+        )
+    else:
+        linhas.append("Swap utilizada: indisponivel")
+
+    linhas.append(
+        "Paginacao ativa: "
+        + ("Sim" if pressao["paginacao_ativa"] else "Nao")
+    )
+
+    if pressao["paginacao_in_mb_s"] is not None:
+        linhas.append(
+            f"Leitura de paginacao: {pressao['paginacao_in_mb_s']:.2f} MB/s"
+        )
+
+    if pressao["paginacao_out_mb_s"] is not None:
+        linhas.append(
+            f"Gravacao de paginacao: {pressao['paginacao_out_mb_s']:.2f} MB/s"
+        )
+
+    # Aplicativos que mais consomem RAM
+    linhas.extend([
+        "",
+        "=" * 55,
+        "3. APLICATIVOS QUE MAIS CONSOMEM RAM",
+        "=" * 55,
+    ])
+
+    if not processos:
+        linhas.append("Nenhum processo encontrado.")
+    else:
+        for i, processo in enumerate(processos, start=1):
+            linhas.append(
+                f"{i}. {processo['nome']} (PID {processo['pid']})"
+                f" - {processo['ram_mb']:.1f} MB"
+                f" ({processo['percentual_total']:.2f}% da RAM total)"
+            )
+
+    # Alertas do período
+    linhas.extend([
+        "",
+        "=" * 55,
+        "4. ALERTAS DO PERIODO",
+        "=" * 55,
+    ])
+
+    if not alertas:
+        linhas.append("Nenhum alerta registrado no periodo.")
+    else:
+        por_metrica = {}
+
+        for alerta in alertas:
+            por_metrica.setdefault(alerta["descricao"], []).append(
+                f"{int(alerta['quantidade'])} {alerta['nivel']}"
+            )
+
+        for nome, itens in por_metrica.items():
+            linhas.append(f"{nome}: {', '.join(itens)}")
+
+    linhas.extend([
+        "",
+        "=" * 55,
+        "FIM DO RELATORIO",
+        "=" * 55,
+    ])
+
+    return "\n".join(linhas)
+
+
+def enviar_relatorio_slack(webhook_url, texto):
+    """Envia o relatório ao Slack, respeitando o limite de caracteres."""
+
+    if len(texto) > LIMITE_SLACK:
+        texto = texto[:LIMITE_SLACK] + "\n... (relatorio cortado)"
+
+    try:
+        pedido = urllib.request.Request(
+            webhook_url,
+            data=json.dumps({"text": f"```{texto}```"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+
+        urllib.request.urlopen(pedido, timeout=10).close()
+        return True
+
+    except Exception as erro:
+        print(f"[ERRO] Falha ao enviar relatorio ao Slack: {erro}")
+        return False
+
+
+def gerar_e_enviar_relatorio_memoria(
+    config_banco,
+    id_servidor,
+    webhook_url=None,
+    minutos=5,
+    enviar=True,
+    forcar=False,
+    pasta="relatorios",
+):
+    """Gera o relatório, salva em TXT e, se permitido, envia ao Slack."""
+
+    (
+        agora,
+        metricas,
+        alertas,
+        pressao,
+        processos,
+        slack_ativo,
+    ) = buscar_dados_relatorio_memoria(
+        config_banco, id_servidor, minutos
+    )
+
+    texto = formatar_relatorio_memoria(
+        id_servidor,
+        minutos,
+        agora,
+        metricas,
+        alertas,
+        pressao,
+        processos,
+    )
+
+    os.makedirs(pasta, exist_ok=True)
+
+    arquivo = os.path.join(
+        pasta,
+        f"relatorio_memoria_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt",
+    )
+
+    with open(arquivo, "w", encoding="utf-8") as saida:
+        saida.write(texto + "\n")
+
+    print(f"[OK] Relatorio de memoria salvo em {arquivo}")
+
+    if not enviar:
+        return texto
+
+    if not slack_ativo and not forcar:
+        print(
+            "[AVISO] slack.status = 0 para este servidor; "
+            "relatorio nao enviado (use forcar=True)."
+        )
+        return texto
+
+    if not webhook_url:
+        print("[AVISO] SLACK_WEBHOOK_URL ausente; relatorio nao enviado.")
+        return texto
+
+    if enviar_relatorio_slack(webhook_url, texto):
+        print("[OK] Relatorio de memoria enviado ao Slack.")
+
+    return texto

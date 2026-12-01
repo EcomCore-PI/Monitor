@@ -15,6 +15,11 @@ from Individuais.Marco.monitor_cpu import (
     buscar_metricas_cpu,
     gerar_e_enviar_relatorio_cpu,
 )
+from Individuais.JoãoMiguel.monitor_memoria import (
+    gravar_metricas_memoria,
+    buscar_metricas_memoria,
+    gerar_e_enviar_relatorio_memoria,
+)
 
 monitor_memoria = import_module("Individuais.Jo\u00e3o-Miguel.monitor_memoria")
 monitor_disco = None
@@ -644,6 +649,21 @@ def loop_relatorio_rede(minutos=5):
             print(f"[ERRO] Relatório de rede falhou: {erro}")
 
 
+
+def loop_relatorio_memoria(minutos=5):
+    while True:
+        time.sleep(minutos * 60)
+        try:
+            monitor_memoria.gerar_e_enviar_relatorio_memoria(
+                CONFIG_BANCO,
+                ID_SERVIDOR,
+                SLACK_WEBHOOK_URL,
+                minutos=minutos
+            )
+            print("[OK] Relatório de memória RAM processado.")
+        except Exception as erro:
+            print(f"[ERRO] Relatório de memória RAM falhou: {erro}")
+
 # ---------------------------------------------------------------------------
 # APIs consumidas pela página servida neste mesmo processo Python.
 # ---------------------------------------------------------------------------
@@ -1007,6 +1027,12 @@ if __name__ == "__main__":
     if COLETAR:
         if "RAM" in RECURSOS_ATIVOS:
             monitor_memoria.preparar_especificacoes_memoria(CONFIG_BANCO, ID_SERVIDOR)
+
+            threading.Thread(
+            target=loop_relatorio_memoria,
+            daemon=True
+        ).start()
+            
         if "Disco" in RECURSOS_ATIVOS:
             carregar_monitor_disco().preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
         if "CPU" in RECURSOS_ATIVOS or "Rede Recebida" in RECURSOS_ATIVOS:
