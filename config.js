@@ -33,7 +33,7 @@ const SERVIDORES_POR_ROTA = {
 function obterRotaIndividualAnalista() {
     const nome = (sessionStorage.getItem('NOME_USUARIO') || '').trim().toLowerCase();
     if (nome.includes('joão') || nome.includes('joao')) {
-        return '/Individuais/Jo%C3%A3o-Miguel/memoria.html?servidor=3';
+        return '/Individuais/JoãoMiguel/memoria.html?servidor=3';
     }
     if (nome.includes('ana')) {
         return '/Individuais/Ana-Clara/disco.html?servidor=4';
