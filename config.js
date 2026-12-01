@@ -92,7 +92,7 @@ document.addEventListener('DOMContentLoaded', () => {
             destino = '/Individuais/Marco/cpu.html?servidor=6';
             restritoAnalista = true;
         } else if (texto.includes('memória') || texto.includes('memoria')) {
-            destino = '/Individuais/JoaoMiguel/memoria.html?servidor=3';
+            destino = '/Individuais/JoãoMiguel/memoria.html?servidor=3';
             restritoAnalista = true;
         } else if (texto.includes('disco')) {
             destino = '/Individuais/Ana-Clara/disco.html?servidor=4';
