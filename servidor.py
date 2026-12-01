@@ -10,6 +10,7 @@ import urllib.request
 from importlib import import_module
 import mysql.connector
 import psutil
+from datetime import datetime, timezone, timedelta
 from Individuais.Marco.monitor_cpu import (
     gravar_metricas_cpu,
     buscar_metricas_cpu,
@@ -53,6 +54,7 @@ INTERVALO_GRAVACAO = 15
 INTERVALO_GRAVACAO_REDE = 3
 LIMITE_HISTORICO = 30
 LIMITE_ALERTAS = 50
+FUSO_BRASILIA = timezone(timedelta(hours=-3))
 
 
 def carregar_env(caminho):
@@ -693,7 +695,7 @@ def buscar_dados_dashboard(id_servidor=ID_SERVIDOR):
             )
             linhas = cursor.fetchall()
             for linha in reversed(linhas):
-                horario = linha["horario"]
+                horario = linha["horario"].replace(tzinfo=timezone.utc).astimezone(FUSO_BRASILIA)
                 historico[tipo].append({
                     "valor": float(linha["valor"]),
                     "horario": horario.strftime("%H:%M:%S"),
