@@ -99,8 +99,17 @@
                 const idServidor = window.CONFIG_SERVIDOR?.id;
                 const query = idServidor ? `?id_servidor=${idServidor}` : '';
                 const response = await fetch(`/metricas/disco/previsao${query}`);
-                if (!response.ok) throw new Error(`HTTP ${response.status} ao consultar /metricas/disco/previsao`);
-                const p = await response.json();
+
+                const corpo = await response.text();
+
+                    if (!response.ok) {
+                        console.error('[Disco] Resposta da API:', corpo);
+                        throw new Error(
+                        `HTTP ${response.status} ao consultar /metricas/disco/previsao | Resposta: ${corpo}`
+                        );
+        }
+
+const p = JSON.parse(corpo);
                 let texto = '--', desc = '', cor = '';
                 if (p.status === 'ok') {
                     texto = formatarPrazo(p.dias_restantes);
