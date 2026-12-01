@@ -1,0 +1,698 @@
+.finops-page {
+    --finops-primary: #38bdf8;
+    --finops-green: #34d399;
+    --finops-muted: #94a3b8;
+    --finops-border: #304158;
+
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
+}
+
+/* ESTRUTURA PRINCIPAL */
+
+.finops-page .main-content.finops-content {
+    display: grid;
+
+    grid-template-rows:
+        44px
+        90px
+        minmax(0, 1fr)
+        145px
+        16px;
+
+    grid-template-columns: minmax(0, 1fr);
+
+    height: 100vh;
+    height: 100dvh;
+
+    min-height: 0;
+    min-width: 0;
+
+    margin-left: 260px;
+    padding: 12px;
+    gap: 9px;
+}
+
+/* MENU LATERAL */
+
+.finops-page .sidebar {
+    padding: 16px 12px;
+}
+
+.finops-page .brand {
+    margin-bottom: 16px;
+}
+
+.finops-page .brand-logo {
+    max-height: 90px;
+}
+
+.finops-page .user-profile {
+    padding: 10px;
+    margin-bottom: 15px;
+}
+
+.finops-page .nav-menu {
+    gap: 4px;
+}
+
+.finops-page .nav-item {
+    padding: 10px 12px;
+    font-size: 12px;
+}
+
+.finops-page .btn-support,
+.finops-page .btn-logout {
+    padding: 9px;
+    font-size: 12px;
+}
+
+/* CABECALHO */
+
+.finops-page .finops-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+
+    gap: 10px;
+    margin: 0;
+    padding: 0;
+}
+
+.finops-header h2 {
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 1.2;
+}
+
+.header-informacoes {
+    min-width: 0;
+}
+
+.finops-contexto {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+
+    gap: 6px;
+    margin-top: 4px;
+
+    color: var(--finops-muted);
+    font-size: 10px;
+}
+
+.contexto-separador {
+    color: #475569;
+}
+
+.btn-relatorio {
+    background: #38bdf815;
+    color: #7dd3fc;
+
+    border: 1px solid #38bdf855;
+    border-radius: 6px;
+
+    padding: 8px 12px;
+
+    font-size: 11px;
+    font-weight: 600;
+
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.btn-relatorio:hover:not(:disabled) {
+    background: #38bdf8;
+    color: #0f172a;
+}
+
+.btn-relatorio:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* KPIS */
+
+.finops-page .kpi-grid {
+    display: grid;
+
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    gap: 9px;
+    min-height: 0;
+    margin: 0;
+}
+
+.finops-page .kpi-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+
+    padding: 9px 12px;
+
+    border: 1px solid var(--finops-border);
+    border-radius: 8px;
+}
+
+.finops-page .kpi-label {
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.3;
+
+    color: #cbd5e1;
+}
+
+.finops-page .kpi-value {
+    font-size: clamp(17px, 1.65vw, 25px);
+    font-weight: 600;
+
+    margin: 5px 0;
+
+    line-height: 1.15;
+    letter-spacing: -0.7px;
+
+    font-variant-numeric: tabular-nums;
+}
+
+.finops-page .kpi-description {
+    margin: 0;
+
+    font-size: 9px;
+    line-height: 1.3;
+
+    color: var(--finops-muted);
+}
+
+.finops-page .kpi-economia {
+    border-color: #34d39940;
+}
+
+.finops-page .kpi-economia .kpi-value {
+    color: var(--finops-green);
+}
+
+/* GRAFICOS */
+
+.finops-page .finops-graficos {
+    display: grid;
+
+    grid-template-columns:
+        minmax(0, 1.15fr)
+        minmax(0, 1fr);
+
+    grid-template-rows: minmax(0, 1fr);
+
+    gap: 9px;
+
+    min-height: 0;
+    min-width: 0;
+}
+
+.finops-page .chart-card {
+    display: flex;
+    flex-direction: column;
+
+    min-height: 0;
+    min-width: 0;
+
+    padding: 11px;
+
+    border-radius: 8px;
+}
+
+.finops-page .chart-heading {
+    flex: 0 0 auto;
+
+    margin: 0 0 6px;
+}
+
+.finops-page .chart-heading h3 {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.finops-page .chart-heading p {
+    font-size: 9px;
+    margin-top: 3px;
+}
+
+.finops-page .chart-container {
+    position: relative;
+
+    flex: 1 1 0;
+
+    width: 100%;
+    height: 0;
+
+    min-height: 0;
+    min-width: 0;
+
+    overflow: hidden;
+}
+
+.finops-page .chart-container canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+}
+
+/* RESUMO DOS GRAFICOS */
+
+.comparacao-custos {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+
+    flex-shrink: 0;
+
+    gap: 8px;
+
+    margin-top: 5px;
+    padding-top: 7px;
+
+    border-top: 1px solid var(--finops-border);
+}
+
+.comparacao-custos div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 5px;
+}
+
+.comparacao-custos span,
+.total-componentes span {
+    color: var(--finops-muted);
+    font-size: 9px;
+}
+
+.comparacao-custos strong,
+.total-componentes strong {
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.comparacao-custos div:last-child strong {
+    color: var(--finops-green);
+}
+
+.total-componentes {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    flex-shrink: 0;
+
+    margin-top: 5px;
+    padding-top: 7px;
+
+    border-top: 1px solid var(--finops-border);
+}
+
+/* PAINEIS INFERIORES */
+
+.finops-page .finops-inferior {
+    display: grid;
+
+    grid-template-columns:
+        minmax(0, 1.15fr)
+        minmax(0, 1fr);
+
+    grid-template-rows: minmax(0, 1fr);
+
+    gap: 9px;
+
+    min-width: 0;
+    min-height: 0;
+}
+
+.painel-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    flex-shrink: 0;
+
+    gap: 8px;
+    margin-bottom: 7px;
+}
+
+.painel-heading h3 {
+    font-size: 12px;
+    font-weight: 600;
+    color: #f1f5f9;
+}
+
+/* VIABILIDADE */
+
+.viabilidade-status {
+    color: #fbbf24;
+    background: #fbbf2410;
+
+    border-radius: 4px;
+
+    padding: 3px 5px;
+
+    font-size: 8px;
+    line-height: 1.3;
+
+    max-width: 48%;
+}
+
+.viabilidade-status.critico {
+    color: #fca5a5;
+    background: #ef444415;
+}
+
+.viabilidade-grid {
+    display: grid;
+
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+
+    gap: 5px;
+}
+
+.indicador-secundario {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+
+    gap: 4px;
+
+    min-width: 0;
+
+    background: #0f172a55;
+
+    border-radius: 5px;
+    padding: 6px;
+}
+
+.indicador-secundario span {
+    font-size: 9px;
+    line-height: 1.2;
+
+    color: var(--finops-muted);
+}
+
+.indicador-secundario strong {
+    font-size: 13px;
+    font-weight: 600;
+
+    white-space: nowrap;
+}
+
+.barra-memoria {
+    height: 4px;
+    flex-shrink: 0;
+
+    background: #334155;
+
+    border-radius: 8px;
+    overflow: hidden;
+
+    margin-top: 7px;
+}
+
+#barraRAM {
+    height: 100%;
+    width: 0%;
+
+    background: #38bdf8;
+
+    border-radius: 8px;
+}
+
+.viabilidade-detalhes {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 5px;
+    margin-top: 7px;
+}
+
+.finops-nota {
+    font-size: 9px;
+    line-height: 1.3;
+
+    color: var(--finops-muted);
+}
+
+/* DETALHES EXPANSIVEIS */
+
+.detalhes-analise {
+    position: relative;
+    font-size: 9px;
+}
+
+.detalhes-analise summary {
+    color: #7dd3fc;
+    cursor: pointer;
+}
+
+.detalhes-analise[open] p {
+    position: absolute;
+
+    right: 0;
+    bottom: 20px;
+
+    z-index: 200;
+
+    width: 280px;
+    padding: 12px;
+
+    background: #1e293b;
+
+    border: 1px solid #475569;
+    border-radius: 7px;
+
+    box-shadow: 0 8px 24px #00000050;
+
+    color: #cbd5e1;
+
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+/* ALERTAS COMPACTOS */
+
+.finops-page .alerts-panel {
+    display: flex;
+    flex-direction: column;
+
+    min-height: 0;
+    min-width: 0;
+
+    padding: 10px;
+
+    border-radius: 8px;
+}
+
+.finops-page .alerts-count {
+    min-width: 20px;
+    height: 20px;
+
+    font-size: 10px;
+}
+
+.finops-alertas {
+    display: flex;
+    flex-direction: column;
+
+    gap: 4px;
+
+    min-height: 0;
+
+    overflow-y: auto;
+}
+
+.finops-alerta {
+    flex-shrink: 0;
+
+    background: #0f172a55;
+
+    border-left: 3px solid #38bdf8;
+    border-radius: 3px;
+
+    padding: 5px 7px;
+}
+
+.finops-alerta.atencao {
+    border-left-color: #fbbf24;
+}
+
+.finops-alerta.critico {
+    border-left-color: #ef4444;
+}
+
+.finops-alerta strong {
+    display: block;
+
+    font-size: 10px;
+    font-weight: 500;
+
+    margin: 0;
+}
+
+/* A mensagem aparece ao passar o mouse */
+
+.finops-alerta p {
+    display: none;
+
+    font-size: 10px;
+    line-height: 1.4;
+
+    color: #94a3b8;
+
+    margin-top: 4px;
+}
+
+.finops-alerta:hover p {
+    display: block;
+}
+
+/* RODAPE */
+
+.finops-rodape {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+
+    gap: 6px;
+
+    font-size: 9px;
+    color: var(--finops-muted);
+}
+
+.finops-page .metrics-status {
+    font-size: 9px;
+    margin: 0;
+}
+
+/* NOTEBOOKS COM ALTURA REDUZIDA */
+
+@media (max-height: 720px) {
+
+    .finops-page .main-content.finops-content {
+        grid-template-rows:
+            38px
+            78px
+            minmax(0, 1fr)
+            132px
+            14px;
+
+        padding: 10px;
+        gap: 7px;
+    }
+
+    .finops-page .kpi-card {
+        padding: 7px 10px;
+    }
+
+    .finops-page .chart-card {
+        padding: 9px;
+    }
+
+    .finops-page .brand-logo {
+        max-height: 70px;
+    }
+
+    .finops-page .brand {
+        margin-bottom: 10px;
+    }
+
+    .finops-page .nav-item {
+        padding: 8px 10px;
+    }
+
+}
+
+/* TELAS ESTREITAS */
+
+@media (max-width: 1100px) {
+
+    .finops-page .sidebar {
+        width: 185px;
+    }
+
+    .finops-page .main-content.finops-content {
+        margin-left: 185px;
+    }
+
+    .finops-page .kpi-value {
+        font-size: 17px;
+    }
+
+    .finops-page .kpi-label {
+        font-size: 10px;
+    }
+
+    .indicador-secundario strong {
+        font-size: 11px;
+    }
+
+}
+
+/* CELULARES E TABLETS PEQUENOS */
+
+@media (max-width: 800px), (max-height: 480px) {
+
+    .finops-page {
+        height: auto;
+        overflow: auto;
+        display: block;
+    }
+
+    .finops-page .sidebar {
+        position: static;
+        width: 100%;
+    }
+
+    .finops-page .sidebar .nav-item span,
+    .finops-page .sidebar .btn-support span,
+    .finops-page .sidebar .btn-logout span {
+        display: inline;
+    }
+
+    .finops-page .main-content.finops-content {
+        display: flex;
+        flex-direction: column;
+
+        height: auto;
+        margin-left: 0;
+    }
+
+    .finops-page .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .finops-page .kpi-card {
+        min-height: 85px;
+    }
+
+    .finops-page .finops-graficos,
+    .finops-page .finops-inferior {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto;
+    }
+
+    .finops-page .chart-container {
+        height: 220px;
+        flex: none;
+    }
+
+    .finops-page .finops-header {
+        flex-wrap: wrap;
+    }
+
+    .finops-rodape {
+        flex-wrap: wrap;
+    }
+
+}
