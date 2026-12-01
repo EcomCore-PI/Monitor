@@ -633,6 +633,17 @@ def loop_relatorio_cpu(minutos=5):
             print(f"[ERRO] Relatório de CPU falhou: {erro}")
 
 
+def loop_relatorio_rede(minutos=5):
+    while True:
+        time.sleep(minutos * 60)
+        try:
+            monitor_rede.gerar_e_enviar_relatorio_rede(
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, minutos=minutos
+            )
+        except Exception as erro:
+            print(f"[ERRO] Relatório de rede falhou: {erro}")
+
+
 # ---------------------------------------------------------------------------
 # APIs consumidas pela página servida neste mesmo processo Python.
 # ---------------------------------------------------------------------------
@@ -1005,6 +1016,7 @@ if __name__ == "__main__":
         if "Rede Recebida" in RECURSOS_ATIVOS or "Rede Enviada" in RECURSOS_ATIVOS:
             monitor_rede.preparar_especificacoes_rede(CONFIG_BANCO, ID_SERVIDOR)
             threading.Thread(target=loop_gravacao_rede, daemon=True).start()
+            threading.Thread(target=loop_relatorio_rede, daemon=True).start()
         threading.Thread(target=loop_gravacao, daemon=True).start()
     else:
         print("Coleta desativada nesta instância (somente painel web).")
