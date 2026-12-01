@@ -75,7 +75,7 @@ def carregar_env(caminho):
 
 ENV = carregar_env(CAMINHO_ENV)
 SLACK_WEBHOOK_URL = ENV.get("SLACK_WEBHOOK_URL")
-# TambÃ©m aceita a configuraÃ§Ã£o injetada pelo ambiente do container.
+# Também aceita a configuração injetada pelo ambiente do container.
 COLETAR_CONFIG = os.environ.get(
     "COLETAR_METRICAS", ENV.get("COLETAR_METRICAS", "true")
 )
@@ -112,7 +112,13 @@ RECURSOS_COM_ALERTA = RECURSOS_OBRIGATORIOS
 NOMES_RECURSOS_SQL = ", ".join(f"'{nome}'" for nome in RECURSOS)
 
 
-METRICAS_CPU_DETALHADA = ("cpu_iowait", "cpu_steal", "load_1min")
+METRICAS_CPU_DETALHADA = (
+    "cpu_iowait",
+    "cpu_steal",
+    "load_1min",
+    "agente_cpu_percent",
+    "ctx_switches_seg",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -781,7 +787,7 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             WHERE s.id = %s
-              AND (%s IS NULL OR tc.nome LIKE %s OR (%s = 'CPU' AND tc.nome = 'load_1min'))
+              AND (%s IS NULL OR tc.nome LIKE %s OR (%s = 'CPU' AND tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')))
             ORDER BY a.data DESC, a.id DESC
             LIMIT %s
             """,
@@ -977,9 +983,9 @@ class Servidor(SimpleHTTPRequestHandler):
             try:
                 self.responder_json(monitor_memoria.coletar_processos_memoria())
             except Exception as erro:
-                print(f"[ERRO] Consulta de processos de memÃ³ria falhou: {erro}")
+                print(f"[ERRO] Consulta de processos de memória falhou: {erro}")
                 self.responder_json(
-                    {"erro": "NÃ£o foi possÃ­vel consultar os processos."}, 503
+                    {"erro": "Não foi possível consultar os processos."}, 503
                 )
             return
 
@@ -993,9 +999,9 @@ class Servidor(SimpleHTTPRequestHandler):
                     monitor_memoria.coletar_pressao_memoria(captura_atual)
                 )
             except Exception as erro:
-                print(f"[ERRO] Consulta de pressÃ£o de memÃ³ria falhou: {erro}")
+                print(f"[ERRO] Consulta de pressão de memória falhou: {erro}")
                 self.responder_json(
-                    {"erro": "NÃ£o foi possÃ­vel consultar a pressÃ£o da RAM."}, 503
+                    {"erro": "Não foi possível consultar a pressão da RAM."}, 503
                 )
             return
 
