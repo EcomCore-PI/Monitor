@@ -163,6 +163,7 @@ def gravar_metricas_rede(config_banco, id_servidor, dados):
     """Grava no banco a coleta de rede produzida pelo NetworkMonitor.java."""
     conexao = mysql.connector.connect(**config_banco)
     cursor = None
+    alertas_novos = []
     try:
         cursor = conexao.cursor(dictionary=True)
         cursor.execute("SELECT id FROM servidor WHERE id = %s", (id_servidor,))
@@ -219,12 +220,30 @@ def gravar_metricas_rede(config_banco, id_servidor, dados):
                 (float(valor), especificacao["id"]),
             )
             nivel_atual = nivel(float(valor))
+
             if nivel_atual is not None and nivel_atual != nivel_anterior:
                 cursor.execute(
                     "INSERT INTO alerta (fk_captura, nivel, data) VALUES (%s, %s, @horario_coleta_rede)",
                     (cursor.lastrowid, nivel_atual),
                 )
+
+                alertas_novos.append({
+                    "tipo": descricao_chave,
+                    "nivel": nivel_atual,
+                    "valor": float(valor),
+                    "unidade": next(
+                        unidade for descricao, _, unidade in METRICAS_REDE
+                        if descricao == descricao_chave
+                    ),
+                    "limite": (
+                        limite_critico if nivel_atual == "CRITICO"
+                        else limite_atencao
+                    ),
+                })
+
         conexao.commit()
+        return alertas_novos
+
     except Exception:
         conexao.rollback()
         raise
