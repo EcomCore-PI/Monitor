@@ -161,7 +161,7 @@ def buscar_previsao_disco(config_banco, id_servidor):
   linha = cursor.fetchone()
   if not linha or float(linha['valor']) <= 0: return {'status': 'sem_dados'}
   total_gb = float(linha['valor']); limite_gb = total_gb * LIMITE_PREVISAO
-  cursor.execute("SELECT UNIX_TIMESTAMP(DATE_FORMAT(cap.horario,'%%Y-%%m-%%d %%H:00:00')) AS t, MIN(cap.valor) AS usado FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s AND cap.horario >= NOW() - INTERVAL 30 DAY GROUP BY DATE_FORMAT(cap.horario,'%%Y-%%m-%%d %%H:00:00') ORDER BY t", (id_servidor, 'Disco usado (GB)'))
+  cursor.execute("SELECT t, MIN(usado) AS usado FROM (SELECT FLOOR(UNIX_TIMESTAMP(cap.horario)/3600)*3600 AS t, cap.valor AS usado FROM captura cap JOIN especificacao_tecnica et ON et.id=cap.fk_especificacao_tecnica JOIN componente c ON c.id=et.fk_componente WHERE et.fk_servidor=%s AND et.ativo=1 AND c.descricao=%s AND cap.horario >= NOW() - INTERVAL 30 DAY) horas GROUP BY t ORDER BY t", (id_servidor, 'Disco usado (GB)'))
   pontos = [(float(r['t']), float(r['usado'])) for r in cursor.fetchall()]
   if not pontos: return {'status': 'sem_dados'}
   usado_atual = pontos[-1][1]

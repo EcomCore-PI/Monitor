@@ -1018,9 +1018,15 @@ class Servidor(SimpleHTTPRequestHandler):
                     carregar_monitor_disco().buscar_previsao_disco(CONFIG_BANCO, id_servidor)
                 )
             except Exception as erro:
-                print(f"[ERRO] Previsão de esgotamento do disco falhou: {erro}")
+                print(
+                    f"[ERRO] Previsão de esgotamento do disco falhou: {erro!r}",
+                    flush=True,
+                )
                 self.responder_json(
-                    {"erro": "Não foi possível calcular a previsão de esgotamento."},
+                    {
+                        "erro": "Não foi possível calcular a previsão de esgotamento.",
+                        "detalhe": f"{type(erro).__name__}: {erro}",
+                    },
                     503,
                 )
             return
