@@ -22,7 +22,7 @@ from Individuais.JoãoMiguel.monitor_memoria import (
     gerar_e_enviar_relatorio_memoria,
 )
 
-monitor_memoria = import_module("Individuais.JoaoMiguel.monitor_memoria")
+monitor_memoria = import_module("Individuais.JoãoMiguel.monitor_memoria")
 monitor_disco = None
 monitor_rede = import_module("Individuais.Matheus.monitor_rede")
 
