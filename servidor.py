@@ -180,7 +180,8 @@ def coletar_dados():
 # ---------------------------------------------------------------------------
 def preparar_especificacoes():
     conexao = mysql.connector.connect(**CONFIG_BANCO)
-    cursor = None
+    cursor = conexao.cursor()
+    cursor.execute("SET time_zone = '-03:00';")
 
     try:
         cursor = conexao.cursor(dictionary=True)
