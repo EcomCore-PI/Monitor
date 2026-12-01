@@ -8,7 +8,7 @@ from time import monotonic
 import os
 import json
 import urllib.request
-
+from pathlib import Path
 
 METRICAS_MEMORIA = {
     "ram_percentual": ("Uso de RAM (%)", 80, 90),
@@ -614,12 +614,10 @@ def gerar_e_enviar_relatorio_memoria(
         processos,
     )
 
-    os.makedirs(pasta, exist_ok=True)
+    pasta = Path(__file__).resolve().parents[2] / "relatorios"
+    pasta.mkdir(parents=True, exist_ok=True)
 
-    arquivo = os.path.join(
-        pasta,
-        f"relatorio_memoria_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt",
-    )
+    arquivo = pasta / f"relatorio_memoria_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt"
 
     with open(arquivo, "w", encoding="utf-8") as saida:
         saida.write(texto + "\n")
