@@ -621,11 +621,31 @@ def loop_gravacao():
 def loop_gravacao_rede():
     while True:
         inicio_ciclo = time.monotonic()
+
         try:
             metricas = coletar_metricas_rede_instancia()
-            monitor_rede.gravar_metricas_rede(CONFIG_BANCO, ID_SERVIDOR, metricas)
+
+            alertas_novos = monitor_rede.gravar_metricas_rede(
+                CONFIG_BANCO,
+                ID_SERVIDOR,
+                metricas
+            )
+
+            if alertas_novos:
+                conexao = mysql.connector.connect(**CONFIG_BANCO)
+                cursor = conexao.cursor(dictionary=True)
+
+                try:
+                    if slack_habilitado(cursor):
+                        for alerta in alertas_novos:
+                            enviar_slack(alerta)
+                finally:
+                    cursor.close()
+                    conexao.close()
+
         except Exception as erro:
-            print(f"[ERRO] Não foi possível gravar métricas de rede: {erro}")
+            print(f"[ERRO] Não foi possível processar métricas de rede: {erro}")
+
         duracao_ciclo = time.monotonic() - inicio_ciclo
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
