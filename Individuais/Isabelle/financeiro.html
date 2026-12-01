@@ -292,7 +292,7 @@
                     </div>
 
                     <div class="indicador-secundario">
-                        <span>Demanda máxima RAM</span>
+                        <span>Demanda RAM P95</span>
                         <strong id="demandaRAM">--</strong>
                     </div>
 
@@ -303,8 +303,19 @@
 
                 </div>
 
-                <div class="barra-memoria">
-                    <div id="barraRAM"></div>
+                <div class="memoria-resumo">
+                    <span>Ocupação estimada da RAM alternativa (P95)</span>
+                    <strong id="ocupacaoRAM">--</strong>
+                </div>
+                <div class="barra-memoria" id="escalaRAM" role="img" aria-label="Ocupação estimada indisponível">
+                    <div id="barraRAM" hidden></div>
+                </div>
+                <div class="memoria-escala" aria-hidden="true">
+                    <span style="left:0%">0%</span><span style="left:25%">25%</span><span style="left:50%">50%</span><span style="left:70%">70%</span><span style="left:85%">85%</span><span style="left:100%">100%</span>
+                </div>
+                <div class="memoria-resumo">
+                    <span id="margemRAM">Margem nominal: --</span>
+                    <strong id="nivelRAM">--</strong>
                 </div>
 
                 <div class="viabilidade-detalhes">

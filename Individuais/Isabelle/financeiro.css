@@ -19,7 +19,7 @@
         44px
         90px
         minmax(0, 1fr)
-        145px
+        180px
         16px;
 
     grid-template-columns: minmax(0, 1fr);
@@ -407,26 +407,49 @@
     white-space: nowrap;
 }
 
+ .memoria-resumo {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+    font-size: 9px;
+    line-height: 12px;
+    color: #cbd5e1;
+    margin-top: 3px;
+}
 .barra-memoria {
-    height: 4px;
+    position: relative;
+    height: 8px;
     flex-shrink: 0;
-
-    background: #334155;
-
-    border-radius: 8px;
-    overflow: hidden;
-
-    margin-top: 7px;
+    margin: 3px 5px 0;
+    border-radius: 3px;
+    background: linear-gradient(to right, #22c55e 0% 70%, #eab308 70% 85%, #ef4444 85% 100%);
 }
-
 #barraRAM {
-    height: 100%;
-    width: 0%;
-
-    background: #38bdf8;
-
-    border-radius: 8px;
+    position: absolute;
+    top: -2px;
+    height: 12px;
+    width: 3px;
+    background: white;
+    border: 1px solid #0f172a;
+    transform: translateX(-50%);
 }
+.memoria-escala {
+    position: relative;
+    height: 12px;
+    flex-shrink: 0;
+    margin: 0 5px;
+    font-size: 8px;
+    color: #cbd5e1;
+}
+.memoria-escala span { position: absolute; transform: translateX(-50%); }
+.memoria-escala span:first-child { transform: none; }
+.memoria-escala span:last-child { transform: translateX(-100%); }
+#nivelRAM[data-nivel="NORMAL"] { color: #34d399; }
+#nivelRAM[data-nivel="ATENCAO"] { color: #fbbf24; }
+#nivelRAM[data-nivel="CRITICO"] { color: #fca5a5; }
+.viabilidade-card .indicador-secundario { padding: 4px; gap: 2px; }
+.viabilidade-card .painel-heading { margin-bottom: 4px; }
 
 .viabilidade-detalhes {
     display: flex;
@@ -584,7 +607,7 @@
             38px
             78px
             minmax(0, 1fr)
-            132px
+            170px
             14px;
 
         padding: 10px;
@@ -696,3 +719,5 @@
     }
 
 }
+
+.viabilidade-card .viabilidade-detalhes { margin-top: 3px; }

@@ -408,7 +408,12 @@ function atualizarViabilidade(dados) {
         definirTexto('tempoAmostrado', '');
         definirTexto('justificativa', '');
 
-        barra.style.width = '0%';
+        barra.hidden = true;
+        definirTexto('ocupacaoRAM', '--');
+        definirTexto('margemRAM', 'Margem nominal: --');
+        definirTexto('nivelRAM', '--');
+        document.getElementById('nivelRAM').removeAttribute('data-nivel');
+        document.getElementById('escalaRAM').setAttribute('aria-label', 'Ocupação estimada indisponível');
 
         return;
     }
@@ -441,7 +446,7 @@ function atualizarViabilidade(dados) {
 
     definirTexto(
         'demandaRAM',
-        `${analise.demandaMaximaRAM} GiB`
+        `${analise.demandaP95RAM} GiB`
     );
 
     definirTexto(
@@ -449,16 +454,18 @@ function atualizarViabilidade(dados) {
         `${analise.capacidadeAlternativaRAM} GiB`
     );
 
-    const percentual =
-        analise.demandaMaximaRAM
-        / analise.capacidadeAlternativaRAM
-        * 100;
-
-    barra.style.width =
-        `${Math.min(percentual, 100)}%`;
-
-    barra.style.background =
-        percentual > 100 ? '#ef4444' : '#38bdf8';
+    const memoria = analise.viabilidadeMemoria;
+    const percentual = memoria.ocupacaoPercentual;
+    const nomes = {NORMAL: 'Normal', ATENCAO: 'Atenção', CRITICO: 'Crítico'};
+    barra.hidden = false;
+    barra.style.left = `${Math.max(0, Math.min(percentual, 100))}%`;
+    definirTexto('ocupacaoRAM', formatarPercentual(percentual));
+    definirTexto('margemRAM', `Margem P95: ${memoria.margemGiB.toFixed(2).replace('.', ',')} GiB`);
+    definirTexto('nivelRAM', 'Memória: ' + nomes[memoria.nivel]);
+    document.getElementById('nivelRAM').dataset.nivel = memoria.nivel;
+    document.getElementById('escalaRAM').setAttribute('aria-label',
+        `Ocupação P95 ${formatarPercentual(percentual)}. Normal até 70%, atenção até 85%, crítico acima de 85%.`);
+    barra.title = 'Demanda máxima: ' + analise.demandaMaximaRAM + ' GiB';
 
     definirTexto(
         'tempoAmostrado',
@@ -468,7 +475,7 @@ function atualizarViabilidade(dados) {
 
     definirTexto(
         'justificativa',
-        analise.justificativa
+        analise.justificativa + ` Demanda máxima: ${analise.demandaMaximaRAM} GiB. Faixas P95: normal até 70%, atenção até 85%, crítico acima de 85%. Pico acima da capacidade também é crítico.`
     );
 }
 

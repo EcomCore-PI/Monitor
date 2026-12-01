@@ -247,6 +247,21 @@ def calcular_estatisticas(capturas):
     }
 
 
+def classificar_memoria(demanda_p95, demanda_maxima, capacidade):
+    percentual = demanda_p95 / capacidade * 100
+    if demanda_maxima > capacidade or percentual > 85:
+        nivel = "CRITICO"
+    elif percentual > 70:
+        nivel = "ATENCAO"
+    else:
+        nivel = "NORMAL"
+    return {
+        "ocupacaoPercentual": round(percentual, 2),
+        "margemGiB": round(capacidade - demanda_p95, 2),
+        "nivel": nivel
+    }
+
+
 def analisar_rightsizing(config_banco, id_servidor):
     if id_servidor != 5:
         raise ValueError(
@@ -338,6 +353,7 @@ def analisar_rightsizing(config_banco, id_servidor):
         "demandaMaximaRAM": round(demanda_maxima, 2),
         "demandaP95RAM": round(demanda_p95, 2),
         "capacidadeAlternativaRAM": RAM_ALTERNATIVA,
+        "viabilidadeMemoria": classificar_memoria(demanda_p95, demanda_maxima, RAM_ALTERNATIVA),
         "tempoAmostradoSegundos": tempo_amostrado,
         "custoAtual": round(custo_atual, 2),
         "custoAlternativo": round(custo_alternativo, 2),
@@ -598,6 +614,14 @@ def gerar_alertas(rightsizing):
                 "A alternativa nao suporta "
                 "a demanda maxima de memoria."
             )
+        })
+
+    memoria = rightsizing["viabilidadeMemoria"]
+    if memoria["nivel"] != "NORMAL" and rightsizing["status"] != "capacidade_insuficiente":
+        alertas.append({
+            "nivel": memoria["nivel"],
+            "titulo": "Ocupacao estimada de RAM",
+            "mensagem": f"P95 ocupa {memoria['ocupacaoPercentual']:.2f}% da capacidade nominal alternativa."
         })
 
     if not COMPATIBILIDADE_ARM_VALIDADA:

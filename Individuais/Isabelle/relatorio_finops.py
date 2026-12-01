@@ -149,9 +149,8 @@ def gerar_relatorio(dados):
             "Dados insuficientes para calcular o rateio."
         )
 
-    linhas.append("")
     linhas.append("4. ANALISE DE RIGHTSIZING")
-    linhas.append("-" * 60)
+
 
     if rightsizing["status"] != "dados_insuficientes":
 
@@ -258,6 +257,13 @@ def gerar_relatorio(dados):
             f"{rightsizing['capacidadeAlternativaRAM']} GiB"
         )
 
+        memoria = rightsizing["viabilidadeMemoria"]
+        linhas.append(f"Demanda P95 de RAM: {rightsizing['demandaP95RAM']} GiB")
+        linhas.append("Ocupacao P95 alternativa: " + formatar_percentual(memoria["ocupacaoPercentual"]))
+        linhas.append(f"Margem nominal P95: {memoria['margemGiB']} GiB")
+        linhas.append(f"Classificacao da memoria: {memoria['nivel']}")
+        linhas.append("Faixas propostas: normal ate 70%; atencao acima de 70% ate 85%; critico acima de 85% ou pico acima da capacidade.")
+
         linhas.append(
             f"Status: {rightsizing['status']}"
         )
@@ -330,9 +336,6 @@ def gerar_relatorio(dados):
         "a instancia estava desligada."
     )
 
-    linhas.append("")
-    linhas.append("=" * 60)
     linhas.append("ECOMCORE - MONITORAMENTO E FINOPS")
-    linhas.append("=" * 60)
 
     return "\n".join(linhas)
