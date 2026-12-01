@@ -33,7 +33,12 @@ def _counter_busy_percent():
  """Tenta consultar % Disk Time via Windows Performance Counter (PowerShell)."""
  if os.name != 'nt': return None
  try:
-  cmd=['powershell','-NoProfile','-Command',"(Get-Counter '\PhysicalDisk(_Total)\% Disk Time' -ErrorAction Stop).CounterSamples[0].CookedValue"]
+  cmd = [
+    'powershell',
+    '-NoProfile',
+    '-Command',
+    r"(Get-Counter '\PhysicalDisk(_Total)\% Disk Time' -ErrorAction Stop).CounterSamples[0].CookedValue"
+]
   output=subprocess.check_output(cmd,stderr=subprocess.DEVNULL,timeout=3,text=True).strip()
   value=float(output.replace(',','.'))
   return max(0.0,min(100.0,value))
