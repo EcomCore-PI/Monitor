@@ -1186,13 +1186,15 @@ class Servidor(SimpleHTTPRequestHandler):
 
         if caminho == "/metricas/memoria/processos":
             try:
-                self.responder_json(monitor_memoria.coletar_processos_memoria())
+                processos = monitor_memoria.coletar_processos_memoria(limite=10)
+
+                print(f"[RAM] Processos enviados para dashboard: {len(processos)}")
+
+                self.responder_json(processos)
+
             except Exception as erro:
                 print(f"[ERRO] Consulta de processos de memória falhou: {erro}")
-                self.responder_json(
-                    {"erro": "Não foi possível consultar os processos."}, 503
-                )
-            return
+                self.responder_json({"erro": "Não foi possível consultar os processos."}, 503)
 
         if caminho == "/metricas/memoria/pressao":
             try:
