@@ -266,6 +266,17 @@ function idServidorAtual() {
     let requisicao = null;
     let recebeuDados = false;
 
+    function parseDataBr(dataStr) {
+        if (!dataStr) return 0;
+        const match = String(dataStr).match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2}):(\d{2})/);
+        if (match) {
+            const [, dia, mes, ano, hora, min, seg] = match;
+            return new Date(Number(ano), Number(mes) - 1, Number(dia), Number(hora), Number(min), Number(seg)).getTime();
+        }
+        const parsed = Date.parse(dataStr);
+        return Number.isNaN(parsed) ? 0 : parsed;
+    }
+
     function mostrarVazio(mensagem) {
         const linha = document.createElement('tr');
         const celula = document.createElement('td');
@@ -336,18 +347,29 @@ function idServidorAtual() {
 
         try {
             // Busca os alertas de todos os servidores individuais em paralelo
-            const idsUnicos = [...new Set(Object.values(SERVIDORES_INDIVIDUAIS))];
+            const entradas = Object.entries(SERVIDORES_INDIVIDUAIS);
             const respostas = await Promise.all(
-                idsUnicos.map(id =>
+                entradas.map(([modulo, id]) =>
                     fetch(`/alertas?id_servidor=${id}`, { cache: 'no-store', signal: controller.signal })
                         .then(r => (r.ok ? r.json() : { alertas: [] }))
-                        .catch(() => ({ alertas: [] }))
+                        .then(json => (Array.isArray(json.alertas) ? json.alertas : []).map(a => ({
+                            ...a,
+                            servidor_id: id,
+                            modulo_origem: modulo
+                        })))
+                        .catch(() => [])
                 )
             );
 
-            const todosAlertas = respostas.flatMap(d => (Array.isArray(d.alertas) ? d.alertas : []));
-            // Ordena pelos mais recentes
-            todosAlertas.sort((a, b) => String(b.data || b.horario_captura || '').localeCompare(String(a.data || a.horario_captura || '')));
+            // Remove duplicados e ordena cronologicamente (mais recente primeiro)
+            const mapaUnicos = new Map();
+            for (const item of respostas.flat()) {
+                mapaUnicos.set(`${item.servidor_id}-${item.id}`, item);
+            }
+
+            const todosAlertas = [...mapaUnicos.values()].sort(
+                (a, b) => parseDataBr(b.data) - parseDataBr(a.data) || (Number(b.id) - Number(a.id))
+            );
 
             if (!document.hidden) renderizar(todosAlertas);
         } catch (erro) {
