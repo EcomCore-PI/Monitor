@@ -1,5 +1,11 @@
 from datetime import datetime
-
+import json
+import os
+import urllib.request
+import mysql.connector
+from datetime import datetime
+from uuid import uuid4
+from Individuais.Marco.monitor_cpu import enviar_relatorio_slack
 
 def formatar_moeda(valor):
     if valor is None:
@@ -351,3 +357,140 @@ def gerar_relatorio(dados):
     linhas.append("ECOMCORE - MONITORAMENTO E FINOPS")
 
     return "\n".join(linhas)
+
+LIMITE_SLACK = 3500
+
+
+def verificar_slack_finops(config_banco, id_servidor):
+    conexao = mysql.connector.connect(**config_banco)
+    cursor = None
+
+    try:
+        cursor = conexao.cursor(dictionary=True)
+
+        cursor.execute(
+            "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1",
+            (id_servidor,)
+        )
+
+        linha = cursor.fetchone()
+
+        return linha is not None and bool(linha["status"])
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        conexao.close()
+
+
+def enviar_relatorio_finops_slack(webhook_url, texto):
+    try:
+        partes = []
+
+        while texto:
+            partes.append(texto[:LIMITE_SLACK])
+            texto = texto[LIMITE_SLACK:]
+
+        for indice, parte in enumerate(partes, start=1):
+
+            mensagem = (
+                f"Relatorio Financeiro EcomCore "
+                f"({indice}/{len(partes)})\n"
+                f"```{parte}```"
+            )
+
+            pedido = urllib.request.Request(
+                webhook_url,
+                data=json.dumps({
+                    "text": mensagem
+                }).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json"
+                }
+            )
+
+            with urllib.request.urlopen(
+                pedido, timeout=10
+            ) as resposta:
+
+                if resposta.status != 200:
+                    return False
+
+        return True
+
+    except Exception as erro:
+        print(
+            "[ERRO] Falha no envio do relatorio FinOps:",
+            type(erro).__name__
+        )
+
+        return False
+
+
+def gerar_e_enviar_relatorio_finops(
+    config_banco,
+    id_servidor,
+    dados,
+    webhook_url=None,
+    pasta="/tmp/relatorios/finops"
+):
+    agora = datetime.now()
+
+    texto = gerar_relatorio(dados)
+
+    os.makedirs(pasta, exist_ok=True)
+
+    nome_arquivo = (
+        f"relatorio_finops_servidor{id_servidor}_"
+        f"{agora:%Y%m%d_%H%M%S}_"
+        f"{uuid4().hex[:8]}.txt"
+    )
+
+    arquivo = os.path.join(pasta, nome_arquivo)
+
+    with open(arquivo, "w", encoding="utf-8") as saida:
+        saida.write(texto)
+
+    print(f"[OK] Relatorio FinOps salvo em {arquivo}")
+
+    resultado = {
+        "texto": texto,
+        "nomeArquivo": nome_arquivo,
+        "slackEnviado": False,
+        "statusSlack": "nao_enviado"
+    }
+
+    try:
+        slack_ativo = verificar_slack_finops(
+            config_banco,
+            id_servidor
+        )
+
+    except mysql.connector.Error:
+        resultado["statusSlack"] = "erro_configuracao"
+        return resultado
+
+    if not slack_ativo:
+        resultado["statusSlack"] = "desativado"
+        return resultado
+
+    if not webhook_url:
+        resultado["statusSlack"] = "webhook_ausente"
+        return resultado
+
+    enviado = enviar_relatorio_finops_slack(
+        webhook_url,
+        texto
+    )
+
+    resultado["slackEnviado"] = enviado
+
+    if enviado:
+        resultado["statusSlack"] = "enviado"
+        print("[OK] Relatorio FinOps enviado ao Slack.")
+
+    else:
+        resultado["statusSlack"] = "falha_envio"
+
+    return resultado
