@@ -689,6 +689,17 @@ def loop_gravacao_rede():
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
 
+def loop_relatorio_disco(minutos=5):
+    while True:
+        time.sleep(minutos * 60)
+        try:
+            carregar_monitor_disco().gerar_e_enviar_relatorio_disco(
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, minutos=minutos
+            )
+        except Exception as erro:
+            print(f"[ERRO] Relatório de disco falhou: {erro}")
+
+
 def loop_relatorio_cpu(minutos=5):
     while True:
         time.sleep(minutos * 60)
@@ -1172,6 +1183,7 @@ if __name__ == "__main__":
             
         if "Disco" in RECURSOS_ATIVOS:
             carregar_monitor_disco().preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
+            threading.Thread(target=loop_relatorio_disco, daemon=True).start()
         if "CPU" in RECURSOS_ATIVOS or "Rede Recebida" in RECURSOS_ATIVOS:
             preparar_especificacoes()
         if "CPU" in RECURSOS_ATIVOS:

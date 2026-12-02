@@ -5,6 +5,7 @@ A coleta de capacidade usa psutil. Métricas de desempenho são calculadas a par
  médio por operação, e a utilização (%) usa contador de tempo ocupado quando o
  Windows fornece esse contador, caso contrário fica como estimativa baseada em IOPS.
 """
+import argparse
 import os, time, subprocess, re
 import psutil
 import mysql.connector
@@ -317,23 +318,16 @@ def buscar_previsao_disco(config_banco, id_servidor):
         conexao.close()
 
 # ---------------------------------------------------------------------------
-# Relatório das métricas de CPU com envio ao Slack
+# Relatório das métricas de disco com envio ao Slack
 # ---------------------------------------------------------------------------
+import json
+import urllib.request
+
 LIMITE_SLACK = 3500
 
 
-def _filtro_disco():
-    """Métricas detalhadas (por descrição) + o CPU % (tipo CPU, sem descrição detalhada)."""
-    marcadores = ", ".join(["%s"] * len(METRICAS_CPU_DESCRICOES))
-    sql = (
-        f"(c.descricao IN ({marcadores}) "
-        f"OR (tc.nome = 'CPU' AND c.descricao NOT IN ({marcadores})))"
-    )
-    return sql, METRICAS_CPU_DESCRICOES * 2
-
-
 def buscar_dados_relatorio_disco(config_banco, id_servidor, minutos=5):
-    filtro, parametros_filtro = _filtro_cpu()
+    """Busca estatísticas de armazenamento e alertas do período informado."""
     conexao = mysql.connector.connect(**config_banco)
     cursor = None
 
@@ -342,52 +336,51 @@ def buscar_dados_relatorio_disco(config_banco, id_servidor, minutos=5):
         cursor.execute("SELECT NOW() AS agora")
         agora = cursor.fetchone()["agora"]
 
+        descricoes = [dados[0] for dados in METRICAS_DISCO.values()]
+        marcadores = ", ".join(["%s"] * len(descricoes))
+
         cursor.execute(
             f"""
-            SELECT c.descricao, tc.nome AS tipo,
-                   COUNT(cap.id) AS amostras,
+            SELECT c.descricao, COUNT(cap.id) AS amostras,
                    MIN(cap.valor) AS minimo,
                    AVG(cap.valor) AS media,
-                   MAX(cap.valor) AS maximo,
-                   SUM(m.limite_atencao > 0 AND cap.valor >= m.limite_atencao) AS acima_atencao,
-                   SUM(m.limite_critico > 0 AND cap.valor >= m.limite_critico) AS acima_critico
+                   MAX(cap.valor) AS maximo
             FROM especificacao_tecnica et
             JOIN componente c ON c.id = et.fk_componente
-            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
-            JOIN metrica m ON m.id = et.fk_metrica
             JOIN captura cap ON cap.fk_especificacao_tecnica = et.id
-                 AND cap.horario >= NOW() - INTERVAL %s MINUTE
             WHERE et.fk_servidor = %s
               AND et.ativo = 1
-              AND {filtro}
-            GROUP BY et.id, c.descricao, tc.nome, m.limite_atencao, m.limite_critico
-            ORDER BY et.id
+              AND c.descricao IN ({marcadores})
+              AND cap.horario >= NOW() - INTERVAL %s MINUTE
+            GROUP BY c.descricao
+            ORDER BY c.descricao
             """,
-            (minutos, id_servidor, *parametros_filtro),
+            (id_servidor, *descricoes, minutos),
         )
         metricas = cursor.fetchall()
 
         cursor.execute(
             f"""
-            SELECT c.descricao, tc.nome AS tipo, a.nivel, COUNT(*) AS quantidade
+            SELECT c.descricao, a.nivel, COUNT(*) AS quantidade
             FROM alerta a
             JOIN captura cap ON cap.id = a.fk_captura
             JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
             JOIN componente c ON c.id = et.fk_componente
-            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao IN ({marcadores})
               AND a.data >= NOW() - INTERVAL %s MINUTE
-              AND {filtro}
-            GROUP BY c.descricao, tc.nome, a.nivel
+            GROUP BY c.descricao, a.nivel
             ORDER BY c.descricao, a.nivel
             """,
-            (id_servidor, minutos, *parametros_filtro),
+            (id_servidor, *descricoes, minutos),
         )
         alertas = cursor.fetchall()
 
         try:
             cursor.execute(
-                "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1", (id_servidor,)
+                "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1",
+                (id_servidor,),
             )
             linha = cursor.fetchone()
             slack_ativo = True if linha is None else bool(linha["status"])
@@ -401,63 +394,101 @@ def buscar_dados_relatorio_disco(config_banco, id_servidor, minutos=5):
         conexao.close()
 
 
-def formatar_relatorio_disco(id_servidor, minutos, agora, metricas, alertas):
+def formatar_relatorio_disco(id_servidor, minutos, agora, metricas, alertas,
+                             previsao=None):
+    """Monta relatório textual focado em capacidade, desempenho e risco de disco."""
     linhas = [
-        f"Relatorio de CPU - Servidor {id_servidor} - Ultimos {minutos} min ({agora:%d/%m/%Y %H:%M})",
+        f"RELATORIO DE DISCO - SERVIDOR {id_servidor}",
+        f"Periodo analisado: ultimos {minutos} minutos",
+        f"Gerado em: {agora:%d/%m/%Y %H:%M:%S}",
         "",
+        "1. INDICADORES DE ARMAZENAMENTO E DESEMPENHO",
     ]
 
-    def nome_da_metrica(descricao):
-        return NOMES_AMIGAVEIS_CPU.get(descricao, "CPU Total (%)")
-
-    def formatar_valor(descricao, valor):
-        val = float(valor)
-        if descricao == "ctx_switches_seg":
-            return f"{val:>8.0f}"
-        if descricao == "agente_cpu_percent":
-            return f"{val:>8.2f}"
-        return f"{val:>8.1f}"
+    nomes = {
+        "Uso de disco (%)": "Ocupacao do disco (%)",
+        "Disco usado (GB)": "Espaco utilizado (GB)",
+        "Disco livre (GB)": "Espaco disponivel (GB)",
+        "Disco total (GB)": "Capacidade total (GB)",
+        "Utilização I/O (%)": "Utilizacao de I/O (%)",
+        "IOPS": "Operacoes de I/O por segundo",
+        "Latência leitura (ms)": "Latencia de leitura (ms)",
+        "Latência escrita (ms)": "Latencia de escrita (ms)",
+        "Leitura (MB/s)": "Taxa de leitura (MB/s)",
+        "Escrita (MB/s)": "Taxa de escrita (MB/s)",
+    }
 
     if not metricas:
-        linhas.append("Sem capturas no periodo.")
+        linhas.append("Sem capturas de disco no periodo analisado.")
     else:
-        linhas.append(
-            f"{'Metrica':<21}{'Amost.':>7}{'Min':>8}{'Media':>8}{'Max':>8}{'%>Aten.':>9}  Nivel"
-        )
         for m in metricas:
             desc = m["descricao"]
-            amostras = int(m["amostras"])
-            acima_atencao = int(m["acima_atencao"] or 0)
-            acima_critico = int(m["acima_critico"] or 0)
-            pct = 100.0 * acima_atencao / amostras if amostras else 0.0
-            if acima_critico:
-                nivel = "CRITICO"
-            elif acima_atencao:
-                nivel = "ATENCAO"
-            else:
-                nivel = "ok"
-
+            nome = nomes.get(desc, desc)
+            unidade = " GB" if "(GB)" in desc else (
+                "%" if "(%)" in desc else (
+                    " ms" if "(ms)" in desc else (
+                        " MB/s" if "(MB/s)" in desc else ""
+                    )
+                )
+            )
             linhas.append(
-                f"{nome_da_metrica(desc):<21}{amostras:>7}"
-                f"{formatar_valor(desc, m['minimo'])}"
-                f"{formatar_valor(desc, m['media'])}"
-                f"{formatar_valor(desc, m['maximo'])}"
-                f"{pct:>8.1f}%  {nivel}"
+                f"- {nome}: minimo {float(m['minimo']):.2f}{unidade}; "
+                f"media {float(m['media']):.2f}{unidade}; "
+                f"maximo {float(m['maximo']):.2f}{unidade}; "
+                f"{int(m['amostras'])} amostras"
             )
 
-    linhas.append("")
-    if not alertas:
-        linhas.append("Alertas no periodo: nenhum.")
+    linhas.extend(["", "2. PREVISAO DE ESGOTAMENTO"])
+    previsao = previsao or {}
+    status = previsao.get("status", "indisponivel")
+
+    if status == "ok":
+        linhas.append(
+            f"Tempo estimado ate atingir a capacidade: "
+            f"{previsao.get('dias_restantes', '--')} dias."
+        )
+        linhas.append(
+            f"Uso atual: {previsao.get('usado_gb', '--')} GB de "
+            f"{previsao.get('total_gb', '--')} GB "
+            f"({previsao.get('percentual', '--')}%)."
+        )
+        linhas.append(
+            f"Crescimento estimado: {previsao.get('taxa_gb_dia', '--')} GB/dia."
+        )
+        linhas.append(
+            "Confiabilidade: " +
+            ("alta/moderada" if previsao.get("confiavel") else "baixa; interpretar com cautela")
+        )
+    elif status == "coletando":
+        linhas.append(
+            "Ainda nao ha historico suficiente para estimar a data de esgotamento."
+        )
+        linhas.append(f"Uso atual: {previsao.get('usado_gb', '--')} GB.")
+    elif status == "estavel":
+        linhas.append("O uso do armazenamento esta estavel ou em queda.")
+    elif status == "cheio":
+        linhas.append("ATENCAO CRITICA: o disco atingiu a capacidade configurada.")
     else:
-        linhas.append("Alertas no periodo:")
-        por_metrica = {}
-        for a in alertas:
-            por_metrica.setdefault(nome_da_metrica(a["descricao"]), []).append(
-                f"{int(a['quantidade'])} {a['nivel']}"
-            )
-        for nome, itens in por_metrica.items():
-            linhas.append(f"  - {nome}: {', '.join(itens)}")
+        linhas.append("Previsao indisponivel por falta de dados.")
 
+    linhas.extend(["", "3. ALERTAS DO PERIODO"])
+    if not alertas:
+        linhas.append("Nenhum alerta de disco registrado no periodo.")
+    else:
+        for alerta in alertas:
+            linhas.append(
+                f"- {nomes.get(alerta['descricao'], alerta['descricao'])}: "
+                f"{int(alerta['quantidade'])} alerta(s) - {alerta['nivel']}."
+            )
+
+    linhas.extend([
+        "",
+        "4. ANALISE E RECOMENDACOES",
+        "- Acompanhar a ocupacao e o espaco livre para evitar indisponibilidade por falta de armazenamento.",
+        "- Investigar picos de latencia ou de utilizacao de I/O, que podem afetar a leitura e gravacao de dados.",
+        "- Se a previsao indicar esgotamento proximo, planejar limpeza, expansao ou redistribuicao do armazenamento.",
+        "- Interpretar taxas de transferencia e IOPS considerando o horario e a carga de trabalho do servidor.",
+    ])
     return "\n".join(linhas)
 
 
@@ -473,7 +504,7 @@ def enviar_relatorio_slack(webhook_url, texto):
         urllib.request.urlopen(pedido, timeout=10).close()
         return True
     except Exception as erro:
-        print(f"[ERRO] Falha ao enviar relatorio ao Slack: {erro}")
+        print(f"[ERRO] Falha ao enviar relatorio de disco ao Slack: {erro}")
         return False
 
 
@@ -484,26 +515,34 @@ def gerar_e_enviar_relatorio_disco(
     agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_disco(
         config_banco, id_servidor, minutos
     )
-    texto = formatar_relatorio_disco(id_servidor, minutos, agora, metricas, alertas)
+    try:
+        previsao = buscar_previsao_disco(config_banco, id_servidor)
+    except Exception as erro:
+        print(f"[AVISO] Nao foi possivel incluir previsao no relatorio: {erro}")
+        previsao = {"status": "indisponivel"}
+
+    texto = formatar_relatorio_disco(
+        id_servidor, minutos, agora, metricas, alertas, previsao
+    )
 
     os.makedirs(pasta, exist_ok=True)
     arquivo = os.path.join(
-        pasta, f"relatorio_cpu_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt"
+        pasta, f"relatorio_disco_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt"
     )
     with open(arquivo, "w", encoding="utf-8") as saida:
         saida.write(texto + "\n")
-    print(f"[OK] Relatorio salvo em {arquivo}")
+    print(f"[OK] Relatorio de disco salvo em {arquivo}")
 
     if not enviar:
         return texto
     if not slack_ativo and not forcar:
-        print("[AVISO] slack.status = 0 para este servidor; relatorio nao enviado (use --forcar).")
+        print("[AVISO] slack.status = 0 para este servidor; relatorio nao enviado (use forcar=True).")
         return texto
     if not webhook_url:
         print("[AVISO] SLACK_WEBHOOK_URL ausente; relatorio nao enviado.")
         return texto
     if enviar_relatorio_slack(webhook_url, texto):
-        print("[OK] Relatorio enviado ao Slack.")
+        print("[OK] Relatorio de disco enviado ao Slack.")
     return texto
 
 
