@@ -792,7 +792,7 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
                 a.data,
                 cap.valor,
                 cap.horario AS horario_captura,
-                tc.nome AS recurso,
+                COALESCE(NULLIF(c.descricao, ''), tc.nome) AS recurso,
                 tc.unidade_medida,
                 m.limite_atencao,
                 m.limite_critico
@@ -805,15 +805,81 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             WHERE s.id = %s
-              AND (%s IS NULL OR tc.nome LIKE %s OR (%s = 'CPU' AND tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')))
+              AND (
+                  %s IS NULL
+                  OR tc.nome LIKE %s
+                  OR (%s = 'CPU' AND (
+                      tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                      OR c.descricao LIKE 'cpu_%%'
+                  ))
+              )
             ORDER BY a.data DESC, a.id DESC
             LIMIT %s
             """,
-            (id_servidor, recurso, f"{recurso}%" if recurso in ("Rede", "CPU") else recurso, recurso, LIMITE_ALERTAS),
+            (
+                id_servidor,
+                recurso,
+                f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                recurso,
+                LIMITE_ALERTAS,
+            ),
         )
 
+        linhas = cursor.fetchall()
+
+        # Fallback: se nenhum registro foi gravado na tabela 'alerta' para este servidor,
+        # busca capturas recentes que ultrapassaram os limites configurados em 'metrica'
+        if not linhas:
+            cursor.execute(
+                """
+                SELECT
+                    cap.id,
+                    CASE
+                        WHEN m.limite_critico > 0 AND cap.valor >= m.limite_critico THEN 'CRITICO'
+                        ELSE 'ATENCAO'
+                    END AS nivel,
+                    cap.horario AS data,
+                    cap.valor,
+                    cap.horario AS horario_captura,
+                    COALESCE(NULLIF(c.descricao, ''), tc.nome) AS recurso,
+                    tc.unidade_medida,
+                    m.limite_atencao,
+                    m.limite_critico
+                FROM captura cap
+                JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+                JOIN componente c ON c.id = et.fk_componente
+                JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+                JOIN metrica m ON m.id = et.fk_metrica
+                WHERE et.fk_servidor = %s
+                  AND et.ativo = 1
+                  AND cap.horario >= NOW() - INTERVAL 24 HOUR
+                  AND (
+                      (m.limite_critico > 0 AND cap.valor >= m.limite_critico)
+                      OR (m.limite_atencao > 0 AND cap.valor >= m.limite_atencao)
+                  )
+                  AND (
+                      %s IS NULL
+                      OR tc.nome LIKE %s
+                      OR (%s = 'CPU' AND (
+                          tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                          OR c.descricao LIKE 'cpu_%%'
+                      ))
+                  )
+                ORDER BY cap.horario DESC, cap.id DESC
+                LIMIT %s
+                """,
+                (
+                    id_servidor,
+                    recurso,
+                    f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                    recurso,
+                    LIMITE_ALERTAS,
+                ),
+            )
+            linhas = cursor.fetchall()
+
         alertas = []
-        for linha in cursor.fetchall():
+        for linha in linhas:
             limite = (
                 linha["limite_critico"]
                 if linha["nivel"] == "CRITICO"
