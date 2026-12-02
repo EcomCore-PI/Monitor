@@ -4,6 +4,9 @@ Chart.defaults.font.family = "'Inter', sans-serif";
 Chart.defaults.font.size = 11;
 
 const COR_AZUL = '#005AFE';
+const COR_CIANO = '#38bdf8';
+const COR_ROXO = '#c084fc';
+const COR_LARANJA = '#fb923c';
 const COR_AMBAR = '#fbbf24';
 const COR_VERMELHO = '#ef4444';
 
@@ -11,22 +14,20 @@ let graficoTotal = null;
 let graficoNucleos = null;
 
 const horariosHistorico = [];
-const historicoCpuTotal = [];
+const historicoUser = [];
+const historicoSystem = [];
+const historicoIowait = [];
+const historicoSteal = [];
 
 function obterQueryServidor() {
-  const idServidor = window.CONFIG_SERVIDOR?.id;
-  return idServidor ? `?id_servidor=${encodeURIComponent(idServidor)}` : '';
+  const params = new URLSearchParams(window.location.search);
+  const idUrl = params.get('servidor') || params.get('id_servidor');
+  const idServidor = idUrl || window.CONFIG_SERVIDOR?.id || 6;
+  return `?id_servidor=${encodeURIComponent(idServidor)}`;
 }
 
 function inicializarGraficos() {
-  const opcoesBase = {
-    responsive: true,
-    maintainAspectRatio: false,
-    animation: false,
-    plugins: { legend: { display: false } }
-  };
-
-  // 1. Gráfico de Linha - Uso Total de CPU
+  // 1. Gráfico de Área Empilhada - Anatomia da CPU (User + System + IOWait + Steal)
   const ctxTotal = document.getElementById('graficoCpuTotal').getContext('2d');
   graficoTotal = new Chart(ctxTotal, {
     type: 'line',
@@ -34,30 +35,91 @@ function inicializarGraficos() {
       labels: horariosHistorico,
       datasets: [
         {
-          label: 'Uso Total (%)',
-          data: historicoCpuTotal,
+          label: 'User (%)',
+          data: historicoUser,
           borderColor: COR_AZUL,
-          backgroundColor: COR_AZUL + '33',
+          backgroundColor: COR_AZUL + '55',
           fill: true,
-          borderWidth: 2,
+          stack: 'cpu',
+          borderWidth: 1.5,
           tension: 0.3,
-          pointRadius: 2
+          pointRadius: 1.5
         },
         {
-          label: 'Limite Atenção (70%)',
+          label: 'System (%)',
+          data: historicoSystem,
+          borderColor: COR_CIANO,
+          backgroundColor: COR_CIANO + '55',
+          fill: true,
+          stack: 'cpu',
+          borderWidth: 1.5,
+          tension: 0.3,
+          pointRadius: 1.5
+        },
+        {
+          label: 'IOWait (%)',
+          data: historicoIowait,
+          borderColor: COR_ROXO,
+          backgroundColor: COR_ROXO + '55',
+          fill: true,
+          stack: 'cpu',
+          borderWidth: 1.5,
+          tension: 0.3,
+          pointRadius: 1.5
+        },
+        {
+          label: 'Steal (%)',
+          data: historicoSteal,
+          borderColor: COR_LARANJA,
+          backgroundColor: COR_LARANJA + '55',
+          fill: true,
+          stack: 'cpu',
+          borderWidth: 1.5,
+          tension: 0.3,
+          pointRadius: 1.5
+        },
+        {
+          label: 'Atenção (70%)',
           data: [],
           borderColor: COR_AMBAR,
           borderDash: [6, 4],
           borderWidth: 1.5,
+          fill: false,
           pointRadius: 0
         }
       ]
     },
     options: {
-      ...opcoesBase,
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          display: true,
+          position: 'bottom',
+          labels: { boxWidth: 10, padding: 10, font: { size: 10 } }
+        },
+        tooltip: {
+          callbacks: {
+            footer: (itens) => {
+              const soma = itens
+                .filter(i => i.dataset.stack === 'cpu')
+                .reduce((acc, i) => acc + (Number(i.parsed.y) || 0), 0);
+              const livre = Math.max(0, 100 - soma).toFixed(1);
+              return `Total em uso: ${soma.toFixed(1)}% · Livre: ${livre}%`;
+            }
+          }
+        }
+      },
       scales: {
         x: { grid: { display: false }, ticks: { maxTicksLimit: 5 } },
-        y: { beginAtZero: true, max: 100 }
+        y: {
+          beginAtZero: true,
+          max: 100,
+          stacked: true,
+          ticks: { callback: v => `${v}%` }
+        }
       }
     }
   });
@@ -79,10 +141,13 @@ function inicializarGraficos() {
       ]
     },
     options: {
-      ...opcoesBase,
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      plugins: { legend: { display: false } },
       scales: {
         x: { grid: { display: false } },
-        y: { beginAtZero: true, max: 100 }
+        y: { beginAtZero: true, max: 100, ticks: { callback: v => `${v}%` } }
       }
     }
   });
@@ -94,33 +159,49 @@ function atualizarInterfaceCpu(dados) {
   const cpuIowait = Number(dados.cpu_iowait ?? 0);
   const cpuSteal = Number(dados.cpu_steal ?? 0);
   const load1Min = Number(dados.load_1min ?? 0);
+  const ctxSwitches = Number(dados.ctx_switches_seg ?? 0);
+  const agenteCpu = Number(dados.agente_cpu_percent ?? 0);
   const nucleos = Array.isArray(dados.cpu_por_nucleo) ? dados.cpu_por_nucleo : [];
 
   const usoTotal = dados.cpu_total !== undefined
     ? Number(dados.cpu_total)
-    : Number((cpuUser + cpuSystem + cpuIowait + cpuSteal).toFixed(1));
+    : Number(Math.min(100, cpuUser + cpuSystem + cpuIowait + cpuSteal).toFixed(1));
+
+  const cpuLivre = dados.cpu_idle !== undefined
+    ? Number(dados.cpu_idle)
+    : Number(Math.max(0, 100 - usoTotal).toFixed(1));
 
   // Atualiza KPIs
-  document.getElementById('kpiCpuTotal').textContent = `${usoTotal}%`;
-  document.getElementById('kpiCpuPico').textContent = `User: ${cpuUser}% · System: ${cpuSystem}%`;
+  document.getElementById('kpiCpuTotal').textContent = `${usoTotal.toFixed(1)}%`;
+  document.getElementById('kpiCpuPico').textContent = `User: ${cpuUser.toFixed(1)}% · System: ${cpuSystem.toFixed(1)}%`;
   document.getElementById('kpiLoad1Min').textContent = load1Min.toFixed(2).replace('.', ',');
-  document.getElementById('kpiCpuSteal').textContent = `${cpuSteal}%`;
-  document.getElementById('kpiCpuIowait').textContent = `${cpuIowait}%`;
+  document.getElementById('kpiCpuSteal').textContent = `${cpuSteal.toFixed(1)}%`;
+  document.getElementById('kpiCpuIowait').textContent = `${cpuIowait.toFixed(1)}%`;
   document.getElementById('kpiQtdNucleos').textContent = `${nucleos.length} núcleos disponíveis`;
+
+  const elCtx = document.getElementById('kpiCtxSwitches');
+  if (elCtx) {
+    elCtx.textContent = `Trocas de contexto: ${Math.round(ctxSwitches).toLocaleString('pt-BR')}/s`;
+  }
+
+  const elAgente = document.getElementById('kpiAgenteCpu');
+  if (elAgente) {
+    elAgente.textContent = `Overhead do agente: ${agenteCpu.toFixed(2)}%`;
+  }
 
   const statusEl = document.getElementById('kpiCpuStatus');
   if (usoTotal >= 90) {
-    statusEl.textContent = 'Nível: Crítico';
+    statusEl.textContent = `Nível: Crítico · Livre: ${cpuLivre.toFixed(1)}%`;
     statusEl.style.color = '#fca5a5';
   } else if (usoTotal >= 70) {
-    statusEl.textContent = 'Nível: Atenção';
+    statusEl.textContent = `Nível: Atenção · Livre: ${cpuLivre.toFixed(1)}%`;
     statusEl.style.color = '#fcd34d';
   } else {
-    statusEl.textContent = 'Nível: Normal';
+    statusEl.textContent = `Nível: Normal · Livre: ${cpuLivre.toFixed(1)}%`;
     statusEl.style.color = '#6ee7b7';
   }
 
-  // Atualiza Gráfico de Linha (Uso Total)
+  // Atualiza Gráfico Empilhado
   const horarioLeitura = dados.horario || new Date().toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
@@ -128,23 +209,32 @@ function atualizarInterfaceCpu(dados) {
   });
 
   horariosHistorico.push(horarioLeitura);
-  historicoCpuTotal.push(usoTotal);
+  historicoUser.push(cpuUser);
+  historicoSystem.push(cpuSystem);
+  historicoIowait.push(cpuIowait);
+  historicoSteal.push(cpuSteal);
 
   if (horariosHistorico.length > 15) {
     horariosHistorico.shift();
-    historicoCpuTotal.shift();
+    historicoUser.shift();
+    historicoSystem.shift();
+    historicoIowait.shift();
+    historicoSteal.shift();
   }
 
   graficoTotal.data.labels = horariosHistorico;
-  graficoTotal.data.datasets[0].data = historicoCpuTotal;
-  graficoTotal.data.datasets[1].data = historicoCpuTotal.map(() => 70);
+  graficoTotal.data.datasets[0].data = historicoUser;
+  graficoTotal.data.datasets[1].data = historicoSystem;
+  graficoTotal.data.datasets[2].data = historicoIowait;
+  graficoTotal.data.datasets[3].data = historicoSteal;
+  graficoTotal.data.datasets[4].data = horariosHistorico.map(() => 70);
   graficoTotal.update();
 
   // Atualiza Gráfico de Barras (Uso por Núcleo)
   graficoNucleos.data.labels = nucleos.map((_, idx) => `Núcleo ${idx}`);
   graficoNucleos.data.datasets[0].data = nucleos;
   graficoNucleos.data.datasets[0].backgroundColor = nucleos.map(v =>
-    v > 90 ? COR_VERMELHO : COR_AZUL
+    v > 90 ? COR_VERMELHO : (v > 70 ? COR_AMBAR : COR_AZUL)
   );
   graficoNucleos.update();
 
@@ -158,7 +248,7 @@ async function buscarMetricasCpu() {
   try {
     const query = obterQueryServidor();
     const baseUrl = typeof API_URL !== 'undefined' ? API_URL : '';
-    const resposta = await fetch(`${baseUrl}/metricas/cpu${query}`);
+    const resposta = await fetch(`${baseUrl}/metricas/cpu${query}`, { cache: 'no-store' });
 
     if (!resposta.ok) {
       throw new Error(`HTTP ${resposta.status}`);
@@ -168,15 +258,17 @@ async function buscarMetricasCpu() {
 
     if (Array.isArray(retorno) && retorno.length > 0) {
       horariosHistorico.length = 0;
-      historicoCpuTotal.length = 0;
+      historicoUser.length = 0;
+      historicoSystem.length = 0;
+      historicoIowait.length = 0;
+      historicoSteal.length = 0;
 
       retorno.slice(-15, -1).forEach(item => {
-        const totalItem = item.cpu_total !== undefined
-          ? Number(item.cpu_total)
-          : Number((Number(item.cpu_user ?? 0) + Number(item.cpu_system ?? 0) + Number(item.cpu_iowait ?? 0) + Number(item.cpu_steal ?? 0)).toFixed(1));
-
         horariosHistorico.push(item.horario || '--:--');
-        historicoCpuTotal.push(totalItem);
+        historicoUser.push(Number(item.cpu_user ?? 0));
+        historicoSystem.push(Number(item.cpu_system ?? 0));
+        historicoIowait.push(Number(item.cpu_iowait ?? 0));
+        historicoSteal.push(Number(item.cpu_steal ?? 0));
       });
 
       atualizarInterfaceCpu(retorno[retorno.length - 1]);
@@ -197,15 +289,14 @@ async function buscarAlertasCpu() {
   try {
     const query = obterQueryServidor();
     const baseUrl = typeof API_URL !== 'undefined' ? API_URL : '';
-    const resposta = await fetch(`${baseUrl}/alertas${query}`);
+    const resposta = await fetch(`${baseUrl}/alertas${query}&recurso=CPU`, { cache: 'no-store' });
 
     if (!resposta.ok) {
       throw new Error(`HTTP ${resposta.status}`);
     }
 
     const dados = await resposta.json();
-    const lista = Array.isArray(dados.alertas) ? dados.alertas : [];
-    const alertasCpu = lista.filter(a => String(a.recurso || '').toUpperCase().includes('CPU'));
+    const alertasCpu = Array.isArray(dados.alertas) ? dados.alertas : [];
 
     contador.textContent = alertasCpu.length;
 
@@ -218,13 +309,14 @@ async function buscarAlertasCpu() {
       const nivel = String(alerta.nivel || '').toUpperCase();
       const classeNivel = nivel === 'CRITICO' ? 'alert-level--critical' : 'alert-level--warning';
       const horario = alerta.horario_captura || alerta.data || '--:--';
+      const unidade = alerta.unidade || (alerta.recurso === 'load_1min' ? '' : '%');
       const valor = Number(alerta.valor_medido ?? 0).toFixed(1);
 
       return `
         <tr>
           <td>${horario}</td>
           <td><span class="alert-level ${classeNivel}">${nivel}</span></td>
-          <td>${valor}%</td>
+          <td>${valor}${unidade}</td>
         </tr>
       `;
     }).join('');
@@ -234,6 +326,10 @@ async function buscarAlertasCpu() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  const idAtual = new URLSearchParams(window.location.search).get('servidor') || window.CONFIG_SERVIDOR?.id || 6;
+  const titulo = document.getElementById('tituloServidorCpu');
+  if (titulo) titulo.textContent = `Monitoramento de CPU · Servidor ${idAtual}`;
+
   inicializarGraficos();
   buscarMetricasCpu();
   buscarAlertasCpu();

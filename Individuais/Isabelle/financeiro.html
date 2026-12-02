@@ -18,70 +18,54 @@
 
 <body class="finops-page">
 
-    <aside class="sidebar">
-
-        <div>
-
-            <div class="brand">
-                <img src="../../imgs/EcomCoresemfundo.png"
-                     alt="Logo EcomCore"
-                     class="brand-logo">
-            </div>
-
-            <div class="user-profile">
-                <div class="welcome-text">Bem-vindo de volta,</div>
-                <div class="user-name" id="nomeAnalista">Gestor</div>
-            </div>
-
-            <ul class="nav-menu">
-
-                <li class="nav-item"
-                    onclick="location.href='../../index.html'">
-                    <span>Dashboard</span>
-                </li>
-
-                <li class="nav-item"
-                    onclick="location.href='../Marco/cpu.html?servidor=6'">
-                    <span>CPU (Marco)</span>
-                </li>
-
-                <li class="nav-item"
-                    onclick="location.href='../Jo%C3%A3o-Miguel/memoria.html?servidor=3'">
-                    <span>Memória RAM (João Miguel)</span>
-                </li>
-
-                <li class="nav-item"
-                    onclick="location.href='../Ana-Clara/disco.html?servidor=4'">
-                    <span>Disco (Ana-Clara)</span>
-                </li>
-
-                <li class="nav-item"
-                    onclick="location.href='../Matheus/rede.html?servidor=1'">
-                    <span>Rede (Matheus)</span>
-                </li>
-
-                <li class="nav-item active">
-                    <span>Financeiro (Isabelle)</span>
-                </li>
-
-            </ul>
-
+   <aside class="sidebar">
+    <div>
+        <div class="brand">
+            <img src="../../imgs/EcomCoresemfundo.png" alt="Logo EcomCore" class="brand-logo">
         </div>
 
-        <div class="sidebar-actions">
-
-            <a class="btn-support"
-               href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9">
-                <span>Suporte</span>
-            </a>
-
-            <button class="btn-logout" onclick="logout()">
-                <span>Sair</span>
-            </button>
-
+        <div class="user-profile">
+            <div class="welcome-text">Bem-vindo de volta,</div>
+            <div class="user-name" id="nomeAnalista">Analista</div>
         </div>
 
-    </aside>
+        <ul class="nav-menu">
+            <li class="nav-item" onclick="window.location.href='../../index.html'">
+                <span>Dashboard Geral</span>
+            </li>
+
+            <li class="nav-item" onclick="window.location.href='../Marco/cpu.html?servidor=6'">
+                <span>CPU</span>
+            </li>
+
+            <li class="nav-item" onclick="window.location.href='../JoãoMiguel/memoria.html?servidor=3'">
+                <span>Memória RAM</span>
+            </li>
+
+            <li class="nav-item" onclick="window.location.href='../Ana-Clara/disco.html?servidor=4'">
+                <span>Disco</span>
+            </li>
+
+            <li class="nav-item" onclick="window.location.href='../Matheus/rede.html?servidor=1'">
+                <span>Rede</span>
+            </li>
+
+            <li class="nav-item active" onclick="window.location.href='./financeiro.html?servidor=5'">
+                <span>Financeiro</span>
+            </li>
+        </ul>
+    </div>
+
+    <div class="sidebar-actions">
+        <a class="btn-support" href="https://magna-sync.atlassian.net/jira/software/projects/SCRUM/form/1?atlOrigin=eyJpIjoiNmY4MzZjZTk2MTY4NDk3Zjk1YzEwZmEwZWY2NGFkNjIiLCJwIjoiaiJ9">
+            <span>Suporte</span>
+        </a>
+
+        <button class="btn-logout" onclick="logout()">
+            <span>Sair</span>
+        </button>
+    </div>
+</aside>
 
     <main class="main-content finops-content">
 

@@ -8,21 +8,37 @@ import os
 import threading
 import time
 import subprocess
+import traceback
 import urllib.request
 
 
 from importlib import import_module
 import mysql.connector
 import psutil
+from datetime import datetime, timezone, timedelta
 from Individuais.Marco.monitor_cpu import (
     gravar_metricas_cpu,
     buscar_metricas_cpu,
     gerar_e_enviar_relatorio_cpu,
 )
+from Individuais.JoãoMiguel.monitor_memoria import (
+    gravar_metricas_memoria,
+    buscar_metricas_memoria,
+    gerar_e_enviar_relatorio_memoria,
+)
 
-monitor_memoria = import_module("Individuais.João-Miguel.monitor_memoria")
-monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
+monitor_memoria = import_module("Individuais.JoãoMiguel.monitor_memoria")
+monitor_disco = None
 monitor_rede = import_module("Individuais.Matheus.monitor_rede")
+
+
+
+def carregar_monitor_disco():
+    global monitor_disco
+    if monitor_disco is None:
+        monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
+    return monitor_disco
+
 
 
 # ---------------------------------------------------------------------------
@@ -43,6 +59,7 @@ INTERVALO_GRAVACAO = 15
 INTERVALO_GRAVACAO_REDE = 3
 LIMITE_HISTORICO = 30
 LIMITE_ALERTAS = 50
+FUSO_BRASILIA = timezone(timedelta(hours=-3))
 
 
 def carregar_env(caminho):
@@ -62,8 +79,10 @@ def carregar_env(caminho):
 
 ENV = carregar_env(CAMINHO_ENV)
 SLACK_WEBHOOK_URL = ENV.get("SLACK_WEBHOOK_URL")
-# TambÃ©m aceita a configuraÃ§Ã£o injetada pelo ambiente do container.
-COLETAR_CONFIG = ENV.get("COLETAR_METRICAS", os.environ.get("COLETAR_METRICAS", "true"))
+# Também aceita a configuração injetada pelo ambiente do container.
+COLETAR_CONFIG = os.environ.get(
+    "COLETAR_METRICAS", ENV.get("COLETAR_METRICAS", "true")
+)
 COLETAR = COLETAR_CONFIG.strip().lower().replace("ã", "a") not in ("0", "false", "nao", "no")
 CONFIG_BANCO = {
     "host": ENV.get("DB_HOST"),
@@ -97,7 +116,22 @@ RECURSOS_COM_ALERTA = RECURSOS_OBRIGATORIOS
 NOMES_RECURSOS_SQL = ", ".join(f"'{nome}'" for nome in RECURSOS)
 
 
-METRICAS_CPU_DETALHADA = ("cpu_iowait", "cpu_steal", "load_1min")
+METRICAS_CPU_DETALHADA = (
+    "cpu_iowait",
+    "cpu_steal",
+    "load_1min",
+    "agente_cpu_percent",
+    "ctx_switches_seg",
+)
+
+ROTULOS_ALERTA_SLACK = {
+    "CPU": ("CPU Total", "sobrecarga geral de processamento"),
+    "cpu_iowait": ("Espera de E/S (IOWait)", "gargalo de leitura/escrita em disco ou banco"),
+    "cpu_steal": ("Espera do Hypervisor (Steal)", "contencao de vCPU na instancia AWS EC2"),
+    "load_1min": ("Media de Carga (1 min)", "fila de processos aguardando execucao"),
+    "agente_cpu_percent": ("Overhead do Agente", "consumo elevado do coletor Python (RNF13)"),
+    "ctx_switches_seg": ("Trocas de Contexto", "excesso de alternancia entre threads/requisicoes"),
+}
 
 
 # ---------------------------------------------------------------------------
@@ -127,15 +161,29 @@ COLETAR = COLETAR and bool(RECURSOS_ATIVOS)
 # Coleta na máquina onde este programa está rodando
 # ---------------------------------------------------------------------------
 def coletar_metricas_rede_instancia():
+    caminho_jar = os.path.join(PASTA_ATUAL, "network-monitor.jar")
     caminho_java = os.environ.get("NETWORK_MONITOR_CLASS_PATH")
-    if caminho_java:
+
+    if os.path.isfile(caminho_jar):
+        comando_java = ["java", "-jar", caminho_jar]
+
+    elif caminho_java:
         comando_java = ["java", "-cp", caminho_java, "NetworkMonitor"]
+
     else:
-        caminho_fonte = os.path.join(PASTA_ATUAL, "Individuais", "Matheus", "NetworkMonitor.java")
+        caminho_fonte = os.path.join(
+            PASTA_ATUAL, "Individuais", "Matheus", "NetworkMonitor.java"
+        )
         comando_java = ["java", caminho_fonte]
+
     processo = subprocess.run(
-        comando_java, capture_output=True, text=True, check=True, timeout=20
+        comando_java,
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=20
     )
+
     return json.loads(processo.stdout.strip().splitlines()[-1])
 
 
@@ -168,7 +216,8 @@ def coletar_dados():
 # ---------------------------------------------------------------------------
 def preparar_especificacoes():
     conexao = mysql.connector.connect(**CONFIG_BANCO)
-    cursor = None
+    cursor = conexao.cursor()
+    cursor.execute("SET time_zone = '-03:00';")
 
     try:
         cursor = conexao.cursor(dictionary=True)
@@ -448,10 +497,19 @@ def enviar_slack(alerta):
         return
 
     icone = "🔴" if alerta["nivel"] == "CRITICO" else "⚠️"
+    nome_amigavel, contexto = ROTULOS_ALERTA_SLACK.get(
+        alerta["tipo"], (alerta["tipo"], "")
+    )
+    casas = (
+        0 if alerta["tipo"] == "ctx_switches_seg"
+        else (2 if alerta["tipo"] == "agente_cpu_percent" else 1)
+    )
+    sufixo_contexto = f" — _{contexto}_" if contexto else ""
+
     texto = (
         f"{icone} *{alerta['nivel']}* no servidor {ID_SERVIDOR}: "
-        f"{alerta['tipo']} em {alerta['valor']:.1f}{alerta['unidade']} "
-        f"(limite de {alerta['nivel'].lower()}: {alerta['limite']:.1f}{alerta['unidade']})"
+        f"*{nome_amigavel}* em {alerta['valor']:.{casas}f}{alerta['unidade']} "
+        f"(limite: {alerta['limite']:.{casas}f}{alerta['unidade']}){sufixo_contexto}"
     )
 
     try:
@@ -593,7 +651,7 @@ def loop_gravacao():
             if "RAM" in RECURSOS_ATIVOS:
                 monitor_memoria.gravar_metricas_memoria(CONFIG_BANCO, ID_SERVIDOR)
             if "Disco" in RECURSOS_ATIVOS:
-                monitor_disco.gravar_metricas_disco(CONFIG_BANCO, ID_SERVIDOR)
+                carregar_monitor_disco().gravar_metricas_disco(CONFIG_BANCO, ID_SERVIDOR)
 
             resumo = " | ".join(f"{chave}={valor:.2f}" for chave, valor in dados.items())
             print(f"[OK] {TIPO_MONITOR} | {resumo} gravados no banco.")
@@ -606,25 +664,71 @@ def loop_gravacao():
 def loop_gravacao_rede():
     while True:
         inicio_ciclo = time.monotonic()
+
         try:
             metricas = coletar_metricas_rede_instancia()
-            monitor_rede.gravar_metricas_rede(CONFIG_BANCO, ID_SERVIDOR, metricas)
+
+            alertas_novos = monitor_rede.gravar_metricas_rede(
+                CONFIG_BANCO,
+                ID_SERVIDOR,
+                metricas
+            )
+
+            if alertas_novos:
+                conexao = mysql.connector.connect(**CONFIG_BANCO)
+                cursor = conexao.cursor(dictionary=True)
+
+                try:
+                    if slack_habilitado(cursor):
+                        for alerta in alertas_novos:
+                            enviar_slack(alerta)
+                finally:
+                    cursor.close()
+                    conexao.close()
+
         except Exception as erro:
-            print(f"[ERRO] Não foi possível gravar métricas de rede: {erro}")
+            print(f"[ERRO] Não foi possível processar métricas de rede: {erro}")
+
         duracao_ciclo = time.monotonic() - inicio_ciclo
         time.sleep(max(0, INTERVALO_GRAVACAO_REDE - duracao_ciclo))
 
 
-def loop_relatorio_cpu(horas=5):
+def loop_relatorio_cpu(minutos=5):
     while True:
-        time.sleep(horas * 60)
+        time.sleep(minutos * 60)
         try:
             gerar_e_enviar_relatorio_cpu(
-                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, horas=horas
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, minutos=minutos
             )
         except Exception as erro:
             print(f"[ERRO] Relatório de CPU falhou: {erro}")
 
+
+def loop_relatorio_rede(minutos=5):
+    while True:
+        time.sleep(minutos * 60)
+        try:
+            monitor_rede.gerar_e_enviar_relatorio_rede(
+                CONFIG_BANCO, ID_SERVIDOR, SLACK_WEBHOOK_URL, minutos=minutos
+            )
+        except Exception as erro:
+            print(f"[ERRO] Relatório de rede falhou: {erro}")
+
+
+
+def loop_relatorio_memoria(minutos=5):
+    while True:
+        time.sleep(minutos * 60)
+        try:
+            monitor_memoria.gerar_e_enviar_relatorio_memoria(
+                CONFIG_BANCO,
+                ID_SERVIDOR,
+                SLACK_WEBHOOK_URL,
+                minutos=minutos
+            )
+            print("[OK] Relatório de memória RAM processado.")
+        except Exception as erro:
+            print(f"[ERRO] Relatório de memória RAM falhou: {erro}")
 
 # ---------------------------------------------------------------------------
 # APIs consumidas pela página servida neste mesmo processo Python.
@@ -654,7 +758,7 @@ def buscar_dados_dashboard(id_servidor=ID_SERVIDOR):
             )
             linhas = cursor.fetchall()
             for linha in reversed(linhas):
-                horario = linha["horario"]
+                horario = linha["horario"].replace(tzinfo=timezone.utc).astimezone(FUSO_BRASILIA)
                 historico[tipo].append({
                     "valor": float(linha["valor"]),
                     "horario": horario.strftime("%H:%M:%S"),
@@ -692,7 +796,7 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
                 a.data,
                 cap.valor,
                 cap.horario AS horario_captura,
-                tc.nome AS recurso,
+                COALESCE(NULLIF(c.descricao, ''), tc.nome) AS recurso,
                 tc.unidade_medida,
                 m.limite_atencao,
                 m.limite_critico
@@ -705,15 +809,81 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             WHERE s.id = %s
-              AND (%s IS NULL OR tc.nome LIKE %s OR (%s = 'CPU' AND tc.nome = 'load_1min'))
+              AND (
+                  %s IS NULL
+                  OR tc.nome LIKE %s
+                  OR (%s = 'CPU' AND (
+                      tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                      OR c.descricao LIKE 'cpu_%%'
+                  ))
+              )
             ORDER BY a.data DESC, a.id DESC
             LIMIT %s
             """,
-            (id_servidor, recurso, f"{recurso}%" if recurso in ("Rede", "CPU") else recurso, recurso, LIMITE_ALERTAS),
+            (
+                id_servidor,
+                recurso,
+                f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                recurso,
+                LIMITE_ALERTAS,
+            ),
         )
 
+        linhas = cursor.fetchall()
+
+        # Fallback: se nenhum registro foi gravado na tabela 'alerta' para este servidor,
+        # busca capturas recentes que ultrapassaram os limites configurados em 'metrica'
+        if not linhas:
+            cursor.execute(
+                """
+                SELECT
+                    cap.id,
+                    CASE
+                        WHEN m.limite_critico > 0 AND cap.valor >= m.limite_critico THEN 'CRITICO'
+                        ELSE 'ATENCAO'
+                    END AS nivel,
+                    cap.horario AS data,
+                    cap.valor,
+                    cap.horario AS horario_captura,
+                    COALESCE(NULLIF(c.descricao, ''), tc.nome) AS recurso,
+                    tc.unidade_medida,
+                    m.limite_atencao,
+                    m.limite_critico
+                FROM captura cap
+                JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+                JOIN componente c ON c.id = et.fk_componente
+                JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+                JOIN metrica m ON m.id = et.fk_metrica
+                WHERE et.fk_servidor = %s
+                  AND et.ativo = 1
+                  AND cap.horario >= NOW() - INTERVAL 24 HOUR
+                  AND (
+                      (m.limite_critico > 0 AND cap.valor >= m.limite_critico)
+                      OR (m.limite_atencao > 0 AND cap.valor >= m.limite_atencao)
+                  )
+                  AND (
+                      %s IS NULL
+                      OR tc.nome LIKE %s
+                      OR (%s = 'CPU' AND (
+                          tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                          OR c.descricao LIKE 'cpu_%%'
+                      ))
+                  )
+                ORDER BY cap.horario DESC, cap.id DESC
+                LIMIT %s
+                """,
+                (
+                    id_servidor,
+                    recurso,
+                    f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                    recurso,
+                    LIMITE_ALERTAS,
+                ),
+            )
+            linhas = cursor.fetchall()
+
         alertas = []
-        for linha in cursor.fetchall():
+        for linha in linhas:
             limite = (
                 linha["limite_critico"]
                 if linha["nivel"] == "CRITICO"
@@ -962,6 +1132,10 @@ class Servidor(SimpleHTTPRequestHandler):
                 dados_memoria = monitor_memoria.buscar_metricas_memoria(
                     CONFIG_BANCO, id_servidor, limite=60
                 )
+                if dados_memoria:
+                    dados_memoria[-1]["pressao"] = monitor_memoria.coletar_pressao_memoria(
+                        dados_memoria[-1]
+                    )
                 self.responder_json(dados_memoria or [])
             except Exception as erro:
                 print(f"[ERRO] Consulta de métricas de memória falhou: {erro}")
@@ -975,19 +1149,25 @@ class Servidor(SimpleHTTPRequestHandler):
             try:
                 self.responder_json(monitor_memoria.coletar_processos_memoria())
             except Exception as erro:
-                print(f"[ERRO] Consulta de processos de memÃ³ria falhou: {erro}")
+                print(f"[ERRO] Consulta de processos de memória falhou: {erro}")
                 self.responder_json(
-                    {"erro": "NÃ£o foi possÃ­vel consultar os processos."}, 503
+                    {"erro": "Não foi possível consultar os processos."}, 503
                 )
             return
 
         if caminho == "/metricas/memoria/pressao":
             try:
-                self.responder_json(monitor_memoria.coletar_pressao_memoria())
-            except Exception as erro:
-                print(f"[ERRO] Consulta de pressÃ£o de memÃ³ria falhou: {erro}")
+                historico_memoria = monitor_memoria.buscar_metricas_memoria(
+                    CONFIG_BANCO, id_servidor, limite=1
+                )
+                captura_atual = historico_memoria[-1] if historico_memoria else None
                 self.responder_json(
-                    {"erro": "NÃ£o foi possÃ­vel consultar a pressÃ£o da RAM."}, 503
+                    monitor_memoria.coletar_pressao_memoria(captura_atual)
+                )
+            except Exception as erro:
+                print(f"[ERRO] Consulta de pressão de memória falhou: {erro}")
+                self.responder_json(
+                    {"erro": "Não foi possível consultar a pressão da RAM."}, 503
                 )
             return
 
@@ -1005,22 +1185,9 @@ class Servidor(SimpleHTTPRequestHandler):
                 )
             return
 
-        if caminho == "/metricas/disco/previsao":
-            try:
-                self.responder_json(
-                    monitor_disco.buscar_previsao_disco(CONFIG_BANCO, id_servidor)
-                )
-            except Exception as erro:
-                print(f"[ERRO] Previsão de esgotamento do disco falhou: {erro}")
-                self.responder_json(
-                    {"erro": "Não foi possível calcular a previsão de esgotamento."},
-                    503,
-                )
-            return
-
         if caminho == "/metricas/disco":
             try:
-                dados_disco = monitor_disco.buscar_metricas_disco(
+                dados_disco = carregar_monitor_disco().buscar_metricas_disco(
                     CONFIG_BANCO, id_servidor
                 )
                 self.responder_json(dados_disco or [])
@@ -1032,6 +1199,28 @@ class Servidor(SimpleHTTPRequestHandler):
                 )
             return
 
+        if caminho == "/metricas/disco/previsao":
+            try:
+                dados_previsao = carregar_monitor_disco().buscar_previsao_disco(
+                    CONFIG_BANCO, id_servidor
+                )
+                self.responder_json(dados_previsao)
+
+            except Exception as erro:
+                import traceback
+
+                print("[ERRO] Consulta de previsão de disco falhou:", flush=True)
+                traceback.print_exc()
+
+                self.responder_json(
+                    {
+                        "erro": "Não foi possível calcular a previsão de esgotamento.",
+                        "detalhe": f"{type(erro).__name__}: {erro}",
+                    },
+                    503,
+                )
+            return
+        
         if caminho == "/metricas/rede":
             try:
                 dados_rede = monitor_rede.buscar_metricas_rede(CONFIG_BANCO, id_servidor)
@@ -1057,8 +1246,14 @@ if __name__ == "__main__":
     if COLETAR:
         if "RAM" in RECURSOS_ATIVOS:
             monitor_memoria.preparar_especificacoes_memoria(CONFIG_BANCO, ID_SERVIDOR)
+
+            threading.Thread(
+            target=loop_relatorio_memoria,
+            daemon=True
+        ).start()
+            
         if "Disco" in RECURSOS_ATIVOS:
-            monitor_disco.preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
+            carregar_monitor_disco().preparar_especificacoes_disco(CONFIG_BANCO, ID_SERVIDOR)
         if "CPU" in RECURSOS_ATIVOS or "Rede Recebida" in RECURSOS_ATIVOS:
             preparar_especificacoes()
         if "CPU" in RECURSOS_ATIVOS:
@@ -1066,6 +1261,7 @@ if __name__ == "__main__":
         if "Rede Recebida" in RECURSOS_ATIVOS or "Rede Enviada" in RECURSOS_ATIVOS:
             monitor_rede.preparar_especificacoes_rede(CONFIG_BANCO, ID_SERVIDOR)
             threading.Thread(target=loop_gravacao_rede, daemon=True).start()
+            threading.Thread(target=loop_relatorio_rede, daemon=True).start()
         threading.Thread(target=loop_gravacao, daemon=True).start()
     else:
         print("Coleta desativada nesta instância (somente painel web).")

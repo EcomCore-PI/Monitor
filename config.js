@@ -33,7 +33,7 @@ const SERVIDORES_POR_ROTA = {
 function obterRotaIndividualAnalista() {
     const nome = (sessionStorage.getItem('NOME_USUARIO') || '').trim().toLowerCase();
     if (nome.includes('joão') || nome.includes('joao')) {
-        return '/Individuais/Jo%C3%A3o-Miguel/memoria.html?servidor=3';
+        return '/Individuais/JoãoMiguel/memoria.html?servidor=3';
     }
     if (nome.includes('ana')) {
         return '/Individuais/Ana-Clara/disco.html?servidor=4';
@@ -48,15 +48,16 @@ function obterRotaIndividualAnalista() {
 (function protegerRotasPorCargo() {
     const caminho = window.location.pathname.toLowerCase();
     const ehDashboardGeral = caminho === '/' || caminho.endsWith('/index.html');
+    const ehFinanceiro = caminho.endsWith('/financeiro.html');
 
     if (cargoAtivo === 'gestor') {
-        const permitidoGestor = ehDashboardGeral || caminho.endsWith('/financeiro.html');
+        const permitidoGestor = ehDashboardGeral || ehFinanceiro;
         if (!permitidoGestor) {
             window.location.replace('/index.html');
         }
     } else if (cargoAtivo === 'analista') {
-        // Analista não acessa a Dashboard Geral (index.html)
-        if (ehDashboardGeral) {
+        // Analista não acessa a Dashboard Geral (index.html) nem o Financeiro (financeiro.html)
+        if (ehDashboardGeral || ehFinanceiro) {
             window.location.replace(obterRotaIndividualAnalista());
         }
     }
@@ -92,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
             destino = '/Individuais/Marco/cpu.html?servidor=6';
             restritoAnalista = true;
         } else if (texto.includes('memória') || texto.includes('memoria')) {
-            destino = '/Individuais/Jo%C3%A3o-Miguel/memoria.html?servidor=3';
+            destino = '/Individuais/JoãoMiguel/memoria.html?servidor=3';
             restritoAnalista = true;
         } else if (texto.includes('disco')) {
             destino = '/Individuais/Ana-Clara/disco.html?servidor=4';
@@ -102,6 +103,7 @@ document.addEventListener('DOMContentLoaded', () => {
             restritoAnalista = true;
         } else if (texto.includes('financeiro')) {
             destino = '/Individuais/Isabelle/financeiro.html?servidor=5';
+            restritoGestor = true;
         } else if (texto.includes('dashboard')) {
             destino = '/index.html';
             restritoGestor = true;
@@ -113,7 +115,7 @@ document.addEventListener('DOMContentLoaded', () => {
             return;
         }
 
-        // Analista vê apenas as dashboards individuais (oculta Dashboard Geral)
+        // Analista vê apenas as dashboards individuais técnicas (oculta Dashboard Geral e Financeiro)
         if (cargoAtivo === 'analista' && restritoGestor) {
             item.style.display = 'none';
             return;

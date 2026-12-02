@@ -26,19 +26,16 @@
 
             <ul class="nav-menu">
                 <li class="nav-item" onclick="window.location.href='../../index.html'">
-                    <span>Dashboard</span>
+                    <span>Dashboard Geral</span>
                 </li>
                 <li class="nav-item active" onclick="window.location.href='cpu.html'">
-                    <span>CPU (Marco)</span>
+                    <span>CPU</span>
                 </li>
-                <li class="nav-item" onclick="window.location.href='../Jo%C3%A3o-Miguel/memoria.html'"><span>Memória RAM
-                        (João Miguel)</span></li>
-                <li class="nav-item" onclick="window.location.href='../Ana-Clara/disco.html'"><span>Disco
-                        (Ana-Clara)</span></li>
-                <li class="nav-item" onclick="window.location.href='../Matheus/rede.html'"><span>Rede (Matheus)</span>
+                <li class="nav-item" onclick="window.location.href='../JoãoMiguel/memoria.html'"><span>Memória RAM</span></li>
+                <li class="nav-item" onclick="window.location.href='../Ana-Clara/disco.html'"><span>Disco</span></li>
+                <li class="nav-item" onclick="window.location.href='../Matheus/rede.html'"><span>Rede</span>
                 </li>
-                <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'"><span>Financeiro
-                        (Isabelle)</span></li>
+                <li class="nav-item" onclick="location.href='../Isabelle/financeiro.html'"><span>Financeiro</span></li>
             </ul>
         </div>
         <div class="sidebar-actions">
@@ -55,32 +52,32 @@
     <main class="main-content">
         <header class="header">
             <h2 id="tituloServidorCpu">Monitoramento de CPU · Servidor 6</h2>
-            <p>Visão detalhada do processador e tempos de execução</p>
+            <p>Visão detalhada do processador, capacidade livre e tempos de execução</p>
         </header>
 
         <section class="kpi-grid" aria-label="Indicadores de CPU">
             <article class="kpi-card">
                 <p class="kpi-label">Uso Total de CPU</p>
                 <p class="kpi-value" id="kpiCpuTotal">--%</p>
-                <p class="kpi-description" id="kpiCpuStatus">Nível: --</p>
+                <p class="kpi-description" id="kpiCpuStatus">Nível: -- · Livre: --%</p>
                 <p class="kpi-detail" id="kpiCpuPico">User: --% · System: --%</p>
             </article>
             <article class="kpi-card">
                 <p class="kpi-label">Média de Carga (1 min)</p>
                 <p class="kpi-value" id="kpiLoad1Min">--</p>
                 <p class="kpi-description" id="kpiQtdNucleos">-- núcleos disponíveis</p>
-                <p class="kpi-detail">Fila de execução do sistema</p>
+                <p class="kpi-detail" id="kpiCtxSwitches">Trocas de contexto: --/s</p>
             </article>
             <article class="kpi-card">
                 <p class="kpi-label">Espera do Hypervisor</p>
                 <p class="kpi-value" id="kpiCpuSteal">--%</p>
-                <p class="kpi-description">Tempo cedido ao host</p>
-                <p class="kpi-detail">Contenção de hipervisor</p>
+                <p class="kpi-description">Tempo cedido ao host (Steal)</p>
+                <p class="kpi-detail" id="kpiAgenteCpu">Overhead do agente: --%</p>
             </article>
             <article class="kpi-card">
-                <p class="kpi-label">Espera de E/S</p>
+                <p class="kpi-label">Espera de E/S (IOWait)</p>
                 <p class="kpi-value" id="kpiCpuIowait">--%</p>
-                <p class="kpi-description">Espera por disco</p>
+                <p class="kpi-description">Espera por disco e banco</p>
                 <p class="kpi-detail">Gargalo de entrada/saída</p>
             </article>
         </section>
@@ -91,18 +88,18 @@
             <section class="dashboard-grid-cpu" aria-label="Gráficos de CPU">
                 <article class="card chart-card">
                     <header class="chart-heading">
-                        <h3>Uso total de CPU</h3>
-                        <p>Histórico recente, com limite de atenção em 70%</p>
+                        <h3>Anatomia do Uso de CPU (Empilhado)</h3>
+                        <p>Composição por camada (User, System, IOWait, Steal) · Área vazia = Capacidade Livre</p>
                     </header>
                     <div class="chart-container">
-                        <canvas id="graficoCpuTotal" role="img" aria-label="Gráfico de uso total de CPU"></canvas>
+                        <canvas id="graficoCpuTotal" role="img" aria-label="Gráfico empilhado de uso de CPU"></canvas>
                     </div>
                 </article>
 
                 <article class="card chart-card">
                     <header class="chart-heading">
                         <h3>Uso por núcleo</h3>
-                        <p>Distribuição individual dos núcleos lógicos</p>
+                        <p>Distribuição individual dos núcleos lógicos (evita gargalo single-thread)</p>
                     </header>
                     <div class="chart-container">
                         <canvas id="graficoCpuNucleos" role="img"
@@ -115,7 +112,7 @@
                 <header class="alerts-heading">
                     <div>
                         <h3 id="alerts-cpu-title">Alertas recentes</h3>
-                        <p>Últimos eventos de CPU</p>
+                        <p>Últimos eventos de CPU e carga</p>
                     </div>
                     <span class="alerts-count" id="contadorAlertas">0</span>
                 </header>
@@ -138,8 +135,8 @@
             </aside>
         </div>
     </main>
-    <script src="cpu.js"></script>
     <script src="/config.js"></script>
+    <script src="cpu.js"></script>
 </body>
 
 </html>

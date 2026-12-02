@@ -5,7 +5,6 @@ import urllib.request
 import mysql.connector
 from datetime import datetime
 from uuid import uuid4
-from Individuais.Marco.monitor_cpu import enviar_relatorio_slack
 
 def formatar_moeda(valor):
     if valor is None:

@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import time
 import urllib.request
 
 import psutil
@@ -11,24 +12,77 @@ METRICAS_CPU_DESCRICOES = (
     "cpu_system",
     "cpu_iowait",
     "cpu_steal",
+    "cpu_idle",
     "load_1min",
+    "ctx_switches_seg",
+    "agente_cpu_percent",
     "cpu_nucleo_0",
     "cpu_nucleo_1",
     "cpu_nucleo_2",
     "cpu_nucleo_3",
 )
 
+NOMES_AMIGAVEIS_CPU = {
+    "cpu_user": "CPU User (%)",
+    "cpu_system": "CPU System (%)",
+    "cpu_iowait": "Espera I/O (%)",
+    "cpu_steal": "Steal Hypervisor (%)",
+    "cpu_idle": "Cap. Livre (%)",
+    "load_1min": "Media Carga (1m)",
+    "ctx_switches_seg": "Trocas Contexto/s",
+    "agente_cpu_percent": "Overhead Agente (%)",
+    "cpu_nucleo_0": "Nucleo 0 (%)",
+    "cpu_nucleo_1": "Nucleo 1 (%)",
+    "cpu_nucleo_2": "Nucleo 2 (%)",
+    "cpu_nucleo_3": "Nucleo 3 (%)",
+}
+
+# Estado em memória para calcular taxa por segundo e overhead do próprio agente (RNF13)
+_PROCESSO_ATUAL = psutil.Process(os.getpid())
+_PROCESSO_ATUAL.cpu_percent(interval=None)
+_ULTIMO_CTX = None
+_ULTIMO_TEMPO = None
+
+
+def _coletar_overhead_e_contexto():
+    global _ULTIMO_CTX, _ULTIMO_TEMPO
+    agora = time.monotonic()
+    ctx_atual = psutil.cpu_stats().ctx_switches
+    qtd_nucleos = psutil.cpu_count(logical=True) or 1
+
+    # Normaliza o uso do processo Python pelo total de núcleos da máquina
+    uso_agente = round(_PROCESSO_ATUAL.cpu_percent(interval=None) / qtd_nucleos, 2)
+
+    if _ULTIMO_CTX is not None and _ULTIMO_TEMPO is not None and agora > _ULTIMO_TEMPO:
+        taxa_ctx = round((ctx_atual - _ULTIMO_CTX) / (agora - _ULTIMO_TEMPO), 1)
+    else:
+        taxa_ctx = 0.0
+
+    _ULTIMO_CTX = ctx_atual
+    _ULTIMO_TEMPO = agora
+    return max(0.0, taxa_ctx), max(0.0, uso_agente)
+
 
 def coletar_metricas_detalhadas_cpu():
     times = psutil.cpu_times_percent(interval=1)
     nucleos = psutil.cpu_percent(percpu=True)
+    taxa_ctx, uso_agente = _coletar_overhead_e_contexto()
+
+    user = float(times.user)
+    system = float(times.system)
+    iowait = float(getattr(times, "iowait", 0.0))
+    steal = float(getattr(times, "steal", 0.0))
+    idle = float(getattr(times, "idle", max(0.0, 100.0 - (user + system + iowait + steal))))
 
     dados = {
-        "cpu_user": float(times.user),
-        "cpu_system": float(times.system),
-        "cpu_iowait": float(getattr(times, "iowait", 0.0)),
-        "cpu_steal": float(getattr(times, "steal", 0.0)),
+        "cpu_user": user,
+        "cpu_system": system,
+        "cpu_iowait": iowait,
+        "cpu_steal": steal,
+        "cpu_idle": idle,
         "load_1min": float(os.getloadavg()[0]) if hasattr(os, "getloadavg") else 0.0,
+        "ctx_switches_seg": taxa_ctx,
+        "agente_cpu_percent": uso_agente,
     }
 
     for idx, valor_nucleo in enumerate(nucleos):
@@ -44,14 +98,15 @@ def gravar_metricas_cpu(config_banco, id_servidor):
 
     try:
         cursor = conexao.cursor(dictionary=True)
+        marcadores = ", ".join(["%s"] * len(METRICAS_CPU_DESCRICOES))
         cursor.execute(
-            """
+            f"""
             SELECT et.id AS especificacao_id, c.descricao
             FROM especificacao_tecnica et
             JOIN componente c ON c.id = et.fk_componente
             WHERE et.fk_servidor = %s
               AND et.ativo = 1
-              AND c.descricao IN (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+              AND c.descricao IN ({marcadores})
             """,
             (id_servidor, *METRICAS_CPU_DESCRICOES),
         )
@@ -91,17 +146,17 @@ def buscar_metricas_cpu(config_banco, id_servidor, limite=15):
 
     try:
         cursor = conexao.cursor(dictionary=True)
+        marcadores = ", ".join(["%s"] * len(METRICAS_CPU_DESCRICOES))
 
-        # Busca as últimas leituras de cada métrica detalhada de CPU
         cursor.execute(
-            """
+            f"""
             SELECT c.descricao, cap.valor, cap.horario
             FROM captura cap
             JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
             JOIN componente c ON c.id = et.fk_componente
             WHERE et.fk_servidor = %s
               AND et.ativo = 1
-              AND c.descricao IN (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+              AND c.descricao IN ({marcadores})
             ORDER BY cap.horario DESC, cap.id DESC
             LIMIT %s
             """,
@@ -112,7 +167,6 @@ def buscar_metricas_cpu(config_banco, id_servidor, limite=15):
         if not linhas:
             return None
 
-        # Agrupa as leituras por horário (HH:MM:SS) para montar o histórico do gráfico
         por_horario = {}
         for linha in reversed(linhas):
             hora_str = linha["horario"].strftime("%H:%M:%S")
@@ -124,7 +178,10 @@ def buscar_metricas_cpu(config_banco, id_servidor, limite=15):
                     "cpu_system": 0.0,
                     "cpu_iowait": 0.0,
                     "cpu_steal": 0.0,
+                    "cpu_idle": None,
                     "load_1min": 0.0,
+                    "ctx_switches_seg": None,
+                    "agente_cpu_percent": None,
                     "nucleos_map": {},
                 },
             )
@@ -137,18 +194,31 @@ def buscar_metricas_cpu(config_banco, id_servidor, limite=15):
             else:
                 registro[desc] = val
 
+        # Valores ao vivo como fallback caso ctx_switches_seg / agente_cpu_percent não estejam no banco
+        taxa_ctx_live, uso_agente_live = _coletar_overhead_e_contexto()
+
         historico = []
-        for hora_str, item in por_horario.items():
+        for _, item in por_horario.items():
             nucleos_ordenados = [
                 item["nucleos_map"][k] for k in sorted(item["nucleos_map"].keys())
             ]
+            soma_uso = item["cpu_user"] + item["cpu_system"] + item["cpu_iowait"] + item["cpu_steal"]
+            idle_calculado = (
+                item["cpu_idle"]
+                if item["cpu_idle"] is not None
+                else round(max(0.0, 100.0 - soma_uso), 1)
+            )
+
             historico.append({
                 "horario": item["horario"],
                 "cpu_user": item["cpu_user"],
                 "cpu_system": item["cpu_system"],
                 "cpu_iowait": item["cpu_iowait"],
                 "cpu_steal": item["cpu_steal"],
+                "cpu_idle": idle_calculado,
                 "load_1min": item["load_1min"],
+                "ctx_switches_seg": item["ctx_switches_seg"] if item["ctx_switches_seg"] is not None else taxa_ctx_live,
+                "agente_cpu_percent": item["agente_cpu_percent"] if item["agente_cpu_percent"] is not None else uso_agente_live,
                 "cpu_por_nucleo": nucleos_ordenados,
             })
 
@@ -161,11 +231,8 @@ def buscar_metricas_cpu(config_banco, id_servidor, limite=15):
 
 # ---------------------------------------------------------------------------
 # Relatório das métricas de CPU com envio ao Slack
-#
-# Usa a mesma regra de identificação do código acima (componente.descricao) e os
-# limites da tabela metrica, e respeita o interruptor da tabela slack.
 # ---------------------------------------------------------------------------
-LIMITE_SLACK = 3500  # caracteres; acima disso a mensagem fica ilegível no canal
+LIMITE_SLACK = 3500
 
 
 def _filtro_cpu():
@@ -178,7 +245,7 @@ def _filtro_cpu():
     return sql, METRICAS_CPU_DESCRICOES * 2
 
 
-def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
+def buscar_dados_relatorio_cpu(config_banco, id_servidor, minutos=5):
     filtro, parametros_filtro = _filtro_cpu()
     conexao = mysql.connector.connect(**config_banco)
     cursor = None
@@ -202,14 +269,14 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             JOIN metrica m ON m.id = et.fk_metrica
             JOIN captura cap ON cap.fk_especificacao_tecnica = et.id
-                 AND cap.horario >= NOW() - INTERVAL %s HOUR
+                 AND cap.horario >= NOW() - INTERVAL %s MINUTE
             WHERE et.fk_servidor = %s
               AND et.ativo = 1
               AND {filtro}
             GROUP BY et.id, c.descricao, tc.nome, m.limite_atencao, m.limite_critico
             ORDER BY et.id
             """,
-            (horas, id_servidor, *parametros_filtro),
+            (minutos, id_servidor, *parametros_filtro),
         )
         metricas = cursor.fetchall()
 
@@ -222,16 +289,15 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
             JOIN componente c ON c.id = et.fk_componente
             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
             WHERE et.fk_servidor = %s
-              AND a.data >= NOW() - INTERVAL %s HOUR
+              AND a.data >= NOW() - INTERVAL %s MINUTE
               AND {filtro}
             GROUP BY c.descricao, tc.nome, a.nivel
             ORDER BY c.descricao, a.nivel
             """,
-            (id_servidor, horas, *parametros_filtro),
+            (id_servidor, minutos, *parametros_filtro),
         )
         alertas = cursor.fetchall()
 
-        # Mesma regra do servidor.py: sem linha na tabela slack, envia.
         try:
             cursor.execute(
                 "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1", (id_servidor,)
@@ -248,22 +314,31 @@ def buscar_dados_relatorio_cpu(config_banco, id_servidor, horas=24):
         conexao.close()
 
 
-def formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas):
+def formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas):
     linhas = [
-        f"Relatorio de CPU - servidor {id_servidor} - ultimas {horas} h ({agora:%d/%m/%Y %H:%M})",
+        f"Relatorio de CPU - Servidor {id_servidor} - Ultimos {minutos} min ({agora:%d/%m/%Y %H:%M})",
         "",
     ]
 
     def nome_da_metrica(descricao):
-        return descricao if descricao in METRICAS_CPU_DESCRICOES else "CPU (%)"
+        return NOMES_AMIGAVEIS_CPU.get(descricao, "CPU Total (%)")
+
+    def formatar_valor(descricao, valor):
+        val = float(valor)
+        if descricao == "ctx_switches_seg":
+            return f"{val:>8.0f}"
+        if descricao == "agente_cpu_percent":
+            return f"{val:>8.2f}"
+        return f"{val:>8.1f}"
 
     if not metricas:
         linhas.append("Sem capturas no periodo.")
     else:
         linhas.append(
-            f"{'Metrica':<14}{'Amost.':>7}{'Min':>8}{'Media':>8}{'Max':>8}{'%>Aten.':>9}  Nivel"
+            f"{'Metrica':<21}{'Amost.':>7}{'Min':>8}{'Media':>8}{'Max':>8}{'%>Aten.':>9}  Nivel"
         )
         for m in metricas:
+            desc = m["descricao"]
             amostras = int(m["amostras"])
             acima_atencao = int(m["acima_atencao"] or 0)
             acima_critico = int(m["acima_critico"] or 0)
@@ -274,10 +349,13 @@ def formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas):
                 nivel = "ATENCAO"
             else:
                 nivel = "ok"
+
             linhas.append(
-                f"{nome_da_metrica(m['descricao']):<14}{amostras:>7}"
-                f"{float(m['minimo']):>8.1f}{float(m['media']):>8.1f}"
-                f"{float(m['maximo']):>8.1f}{pct:>8.1f}%  {nivel}"
+                f"{nome_da_metrica(desc):<21}{amostras:>7}"
+                f"{formatar_valor(desc, m['minimo'])}"
+                f"{formatar_valor(desc, m['media'])}"
+                f"{formatar_valor(desc, m['maximo'])}"
+                f"{pct:>8.1f}%  {nivel}"
             )
 
     linhas.append("")
@@ -291,7 +369,7 @@ def formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas):
                 f"{int(a['quantidade'])} {a['nivel']}"
             )
         for nome, itens in por_metrica.items():
-            linhas.append(f"  {nome}: {', '.join(itens)}")
+            linhas.append(f"  - {nome}: {', '.join(itens)}")
 
     return "\n".join(linhas)
 
@@ -313,14 +391,13 @@ def enviar_relatorio_slack(webhook_url, texto):
 
 
 def gerar_e_enviar_relatorio_cpu(
-    config_banco, id_servidor, webhook_url=None, horas=24,
+    config_banco, id_servidor, webhook_url=None, minutos=5,
     enviar=True, forcar=False, pasta="relatorios",
 ):
-    """Monta o relatório, salva em .txt e (se permitido) envia ao Slack. Devolve o texto."""
     agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_cpu(
-        config_banco, id_servidor, horas
+        config_banco, id_servidor, minutos
     )
-    texto = formatar_relatorio_cpu(id_servidor, horas, agora, metricas, alertas)
+    texto = formatar_relatorio_cpu(id_servidor, minutos, agora, metricas, alertas)
 
     os.makedirs(pasta, exist_ok=True)
     arquivo = os.path.join(
@@ -356,12 +433,9 @@ def _carregar_env(caminho):
 
 
 if __name__ == "__main__":
-    # Uso (a partir da raiz do projeto):
-    #   python Individuais/Marco/monitor_cpu.py --relatorio
-    #   python Individuais/Marco/monitor_cpu.py --relatorio --horas 6 --nao-enviar
     parser = argparse.ArgumentParser(description="Relatorio das metricas de CPU")
     parser.add_argument("--relatorio", action="store_true", help="gera o relatorio de CPU")
-    parser.add_argument("--horas", type=int, default=24, help="periodo (padrao 24 h)")
+    parser.add_argument("--minutos", type=int, default=5, help="periodo em minutos (padrao 5 min)")
     parser.add_argument("--nao-enviar", action="store_true", help="nao envia ao Slack")
     parser.add_argument("--forcar", action="store_true", help="envia mesmo com slack.status = 0")
     parser.add_argument("--pasta", default="relatorios", help="pasta do .txt")
@@ -395,7 +469,7 @@ if __name__ == "__main__":
         config_banco,
         int(env["ID_SERVIDOR"]),
         env.get("SLACK_WEBHOOK_URL"),
-        horas=args.horas,
+        minutos=args.minutos,
         enviar=not args.nao_enviar,
         forcar=args.forcar,
         pasta=args.pasta,
