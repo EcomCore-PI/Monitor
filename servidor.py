@@ -1188,13 +1188,16 @@ class Servidor(SimpleHTTPRequestHandler):
             try:
                 processos = monitor_memoria.coletar_processos_memoria(limite=10)
 
-                print(f"[RAM] Processos enviados para dashboard: {len(processos)}")
+                print(f"[RAM] Processos encontrados: {len(processos)}")
 
                 self.responder_json(processos)
 
             except Exception as erro:
                 print(f"[ERRO] Consulta de processos de memória falhou: {erro}")
-                self.responder_json({"erro": "Não foi possível consultar os processos."}, 503)
+                self.responder_json(
+                    {"erro": "Não foi possível consultar os processos."},
+                    503
+                )
 
         if caminho == "/metricas/memoria/pressao":
             try:
