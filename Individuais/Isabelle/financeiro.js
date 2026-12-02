@@ -566,36 +566,6 @@ async function atualizarFinanceiro() {
                 `HTTP ${resposta.status}`
             );
         }
-async function atualizarFinanceiro() {
-
-    if (atualizando) {
-        return;
-    }
-
-    atualizando = true;
-
-    const status = document.getElementById('status');
-
-    const botao = document.getElementById('btnRelatorio');
-
-    try {
-
-        const base = obterBaseAPI();
-
-        const resposta = await fetch(
-            `${base}/metricas/financeiro?id_servidor=${ID_SERVIDOR}`,
-            {
-                cache: 'no-store',
-                credentials: 'same-origin'
-            }
-        );
-
-        if (!resposta.ok) {
-
-            throw new Error(
-                `HTTP ${resposta.status}`
-            );
-        }
 
         const dados = await resposta.json();
 
