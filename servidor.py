@@ -24,7 +24,7 @@ from Individuais.JoãoMiguel.monitor_memoria import (
 )
 
 monitor_memoria = import_module("Individuais.JoãoMiguel.monitor_memoria")
-monitor_disco = None
+monitor_disco = import_module("Individuais.Ana-Clara.monitor_disco")
 monitor_rede = import_module("Individuais.Matheus.monitor_rede")
 
 
