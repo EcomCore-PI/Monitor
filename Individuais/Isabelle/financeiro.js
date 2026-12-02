@@ -4,6 +4,7 @@ const INTERVALO_ATUALIZACAO = 60000;
 let graficoRightsizing;
 let graficoComponentes;
 let atualizando = false;
+let gerandoRelatorio = false;
 
 const formatadorMoeda = new Intl.NumberFormat('pt-BR', {
     style: 'currency',
@@ -565,6 +566,36 @@ async function atualizarFinanceiro() {
                 `HTTP ${resposta.status}`
             );
         }
+async function atualizarFinanceiro() {
+
+    if (atualizando) {
+        return;
+    }
+
+    atualizando = true;
+
+    const status = document.getElementById('status');
+
+    const botao = document.getElementById('btnRelatorio');
+
+    try {
+
+        const base = obterBaseAPI();
+
+        const resposta = await fetch(
+            `${base}/metricas/financeiro?id_servidor=${ID_SERVIDOR}`,
+            {
+                cache: 'no-store',
+                credentials: 'same-origin'
+            }
+        );
+
+        if (!resposta.ok) {
+
+            throw new Error(
+                `HTTP ${resposta.status}`
+            );
+        }
 
         const dados = await resposta.json();
 
@@ -585,7 +616,7 @@ async function atualizarFinanceiro() {
             + new Date().toLocaleTimeString('pt-BR')
             + ' · Atualização a cada 60 segundos';
 
-        botao.disabled = false;
+        botao.disabled = gerandoRelatorio;
 
     } catch (erro) {
 
@@ -610,6 +641,12 @@ async function atualizarFinanceiro() {
 
 async function baixarRelatorio() {
 
+    if (gerandoRelatorio) {
+        return;
+    }
+
+    gerandoRelatorio = true;
+
     const botao = document.getElementById('btnRelatorio');
 
     botao.disabled = true;
@@ -623,8 +660,12 @@ async function baixarRelatorio() {
         const resposta = await fetch(
             `${base}/finops/relatorio?id_servidor=${ID_SERVIDOR}`,
             {
+                method: 'POST',
                 cache: 'no-store',
-                credentials: 'same-origin'
+                credentials: 'same-origin',
+                headers: {
+                    'X-FinOps-Relatorio': '1'
+                }
             }
         );
 
@@ -635,7 +676,14 @@ async function baixarRelatorio() {
             );
         }
 
-        const arquivo = await resposta.blob();
+        const resultado = await resposta.json();
+
+        const arquivo = new Blob(
+            [resultado.texto],
+            {
+                type: 'text/plain;charset=utf-8'
+            }
+        );
 
         const url = URL.createObjectURL(arquivo);
 
@@ -644,6 +692,7 @@ async function baixarRelatorio() {
         link.href = url;
 
         link.download =
+            resultado.nomeArquivo ||
             `relatorio_finops_servidor_${ID_SERVIDOR}.txt`;
 
         document.body.appendChild(link);
@@ -652,17 +701,55 @@ async function baixarRelatorio() {
 
         link.remove();
 
-        URL.revokeObjectURL(url);
+        setTimeout(() => {
+            URL.revokeObjectURL(url);
+        }, 1000);
+
+        if (resultado.slackEnviado) {
+
+            alert(
+                'Relatório gerado e enviado ao Slack com sucesso!'
+            );
+
+        } else if (resultado.statusSlack === 'desativado') {
+
+            alert(
+                'Relatório gerado. O Slack está desativado para este servidor.'
+            );
+
+        } else if (resultado.statusSlack === 'webhook_ausente') {
+
+            alert(
+                'Relatório gerado. O webhook do Slack ainda não foi configurado.'
+            );
+
+        } else if (resultado.statusSlack === 'erro_configuracao') {
+
+            alert(
+                'Relatório gerado, mas não foi possível consultar a configuração do Slack.'
+            );
+
+        } else {
+
+            alert(
+                'Relatório gerado, mas não foi possível confirmar o envio completo ao Slack.'
+            );
+        }
 
     } catch (erro) {
 
-        console.error(erro);
+        console.error(
+            'Erro ao gerar relatório FinOps:',
+            erro
+        );
 
         alert(
             'Não foi possível gerar o relatório financeiro.'
         );
 
     } finally {
+
+        gerandoRelatorio = false;
 
         botao.disabled =
             document.getElementById('status').dataset.error === 'true';

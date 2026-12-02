@@ -1,7 +1,7 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from Individuais.Isabelle.finops import gerar_indicadores
-from Individuais.Isabelle.relatorio_finops import gerar_relatorio
+from Individuais.Isabelle.relatorio_finops import gerar_relatorio, gerar_e_enviar_relatorio_finops
 from urllib.parse import urlparse, parse_qs
 import json
 import os
@@ -1016,6 +1016,34 @@ class Servidor(SimpleHTTPRequestHandler):
         self.send_header("Content-Length", str(len(resposta)))
         self.end_headers()
         self.wfile.write(resposta)
+
+    def do_POST(self):
+        url = urlparse(self.path)
+        if url.path != "/finops/relatorio":
+            self.responder_json({"erro": "Rota nao encontrada."}, 404)
+            return
+        if os.environ.get("FINOPS_HOMOLOGACAO") != "true":
+            self.responder_json({"erro": "FinOps ainda nao habilitada neste ambiente."}, 403)
+            return
+        if self.headers.get("X-FinOps-Relatorio") != "1":
+            self.responder_json({"erro": "Requisicao invalida."}, 403)
+            return
+        try:
+            id_finops = int(parse_qs(url.query).get("id_servidor", ["5"])[0])
+        except ValueError:
+            self.responder_json({"erro": "ID invalido."}, 400)
+            return
+        if id_finops != 5:
+            self.responder_json({"erro": "Servidor nao configurado para FinOps."}, 400)
+            return
+        try:
+            dados_finops = gerar_indicadores(CONFIG_BANCO, id_finops)
+            webhook_finops = os.environ.get("FINOPS_SLACK_WEBHOOK_URL") or SLACK_WEBHOOK_URL
+            resultado = gerar_e_enviar_relatorio_finops(CONFIG_BANCO, id_finops, dados_finops, webhook_finops)
+            self.responder_json(resultado)
+        except Exception as erro:
+            print("[ERRO] Relatorio FinOps:", type(erro).__name__)
+            self.responder_json({"erro": "Nao foi possivel gerar o relatorio."}, 503)
 
     def do_GET(self):
         url = urlparse(self.path)
