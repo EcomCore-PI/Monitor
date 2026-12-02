@@ -556,7 +556,7 @@ async function atualizarFinanceiro() {
             `${base}/metricas/financeiro?id_servidor=${ID_SERVIDOR}`,
             {
                 cache: 'no-store',
-                credentials: 'same-origin'
+                credentials: 'include'
             }
         );
 
