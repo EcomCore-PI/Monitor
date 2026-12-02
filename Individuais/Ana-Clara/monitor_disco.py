@@ -5,6 +5,7 @@ A coleta de capacidade usa psutil. Métricas de desempenho são calculadas a par
  médio por operação, e a utilização (%) usa contador de tempo ocupado quando o
  Windows fornece esse contador, caso contrário fica como estimativa baseada em IOPS.
 """
+import argparse
 import os, time, subprocess, re
 import psutil
 import mysql.connector
@@ -315,3 +316,287 @@ def buscar_previsao_disco(config_banco, id_servidor):
             cursor.close()
 
         conexao.close()
+
+# ---------------------------------------------------------------------------
+# Relatório das métricas de disco com envio ao Slack
+# ---------------------------------------------------------------------------
+import json
+import urllib.request
+
+LIMITE_SLACK = 3500
+
+
+def buscar_dados_relatorio_disco(config_banco, id_servidor, minutos=5):
+    """Busca estatísticas de armazenamento e alertas do período informado."""
+    conexao = mysql.connector.connect(**config_banco)
+    cursor = None
+
+    try:
+        cursor = conexao.cursor(dictionary=True)
+        cursor.execute("SELECT NOW() AS agora")
+        agora = cursor.fetchone()["agora"]
+
+        descricoes = [dados[0] for dados in METRICAS_DISCO.values()]
+        marcadores = ", ".join(["%s"] * len(descricoes))
+
+        cursor.execute(
+            f"""
+            SELECT c.descricao, COUNT(cap.id) AS amostras,
+                   MIN(cap.valor) AS minimo,
+                   AVG(cap.valor) AS media,
+                   MAX(cap.valor) AS maximo
+            FROM especificacao_tecnica et
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN captura cap ON cap.fk_especificacao_tecnica = et.id
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao IN ({marcadores})
+              AND cap.horario >= NOW() - INTERVAL %s MINUTE
+            GROUP BY c.descricao
+            ORDER BY c.descricao
+            """,
+            (id_servidor, *descricoes, minutos),
+        )
+        metricas = cursor.fetchall()
+
+        cursor.execute(
+            f"""
+            SELECT c.descricao, a.nivel, COUNT(*) AS quantidade
+            FROM alerta a
+            JOIN captura cap ON cap.id = a.fk_captura
+            JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c ON c.id = et.fk_componente
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND c.descricao IN ({marcadores})
+              AND a.data >= NOW() - INTERVAL %s MINUTE
+            GROUP BY c.descricao, a.nivel
+            ORDER BY c.descricao, a.nivel
+            """,
+            (id_servidor, *descricoes, minutos),
+        )
+        alertas = cursor.fetchall()
+
+        try:
+            cursor.execute(
+                "SELECT status FROM slack WHERE fk_servidor = %s LIMIT 1",
+                (id_servidor,),
+            )
+            linha = cursor.fetchone()
+            slack_ativo = True if linha is None else bool(linha["status"])
+        except mysql.connector.Error:
+            slack_ativo = True
+
+        return agora, metricas, alertas, slack_ativo
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
+def formatar_relatorio_disco(id_servidor, minutos, agora, metricas, alertas,
+                             previsao=None):
+    """Monta relatório textual focado em capacidade, desempenho e risco de disco."""
+    linhas = [
+        f"RELATORIO DE DISCO - SERVIDOR {id_servidor}",
+        f"Periodo analisado: ultimos {minutos} minutos",
+        f"Gerado em: {agora:%d/%m/%Y %H:%M:%S}",
+        "",
+        "1. INDICADORES DE ARMAZENAMENTO E DESEMPENHO",
+    ]
+
+    nomes = {
+        "Uso de disco (%)": "Ocupacao do disco (%)",
+        "Disco usado (GB)": "Espaco utilizado (GB)",
+        "Disco livre (GB)": "Espaco disponivel (GB)",
+        "Disco total (GB)": "Capacidade total (GB)",
+        "Utilização I/O (%)": "Utilizacao de I/O (%)",
+        "IOPS": "Operacoes de I/O por segundo",
+        "Latência leitura (ms)": "Latencia de leitura (ms)",
+        "Latência escrita (ms)": "Latencia de escrita (ms)",
+        "Leitura (MB/s)": "Taxa de leitura (MB/s)",
+        "Escrita (MB/s)": "Taxa de escrita (MB/s)",
+    }
+
+    if not metricas:
+        linhas.append("Sem capturas de disco no periodo analisado.")
+    else:
+        for m in metricas:
+            desc = m["descricao"]
+            nome = nomes.get(desc, desc)
+            unidade = " GB" if "(GB)" in desc else (
+                "%" if "(%)" in desc else (
+                    " ms" if "(ms)" in desc else (
+                        " MB/s" if "(MB/s)" in desc else ""
+                    )
+                )
+            )
+            linhas.append(
+                f"- {nome}: minimo {float(m['minimo']):.2f}{unidade}; "
+                f"media {float(m['media']):.2f}{unidade}; "
+                f"maximo {float(m['maximo']):.2f}{unidade}; "
+                f"{int(m['amostras'])} amostras"
+            )
+
+    linhas.extend(["", "2. PREVISAO DE ESGOTAMENTO"])
+    previsao = previsao or {}
+    status = previsao.get("status", "indisponivel")
+
+    if status == "ok":
+        linhas.append(
+            f"Tempo estimado ate atingir a capacidade: "
+            f"{previsao.get('dias_restantes', '--')} dias."
+        )
+        linhas.append(
+            f"Uso atual: {previsao.get('usado_gb', '--')} GB de "
+            f"{previsao.get('total_gb', '--')} GB "
+            f"({previsao.get('percentual', '--')}%)."
+        )
+        linhas.append(
+            f"Crescimento estimado: {previsao.get('taxa_gb_dia', '--')} GB/dia."
+        )
+        linhas.append(
+            "Confiabilidade: " +
+            ("alta/moderada" if previsao.get("confiavel") else "baixa; interpretar com cautela")
+        )
+    elif status == "coletando":
+        linhas.append(
+            "Ainda nao ha historico suficiente para estimar a data de esgotamento."
+        )
+        linhas.append(f"Uso atual: {previsao.get('usado_gb', '--')} GB.")
+    elif status == "estavel":
+        linhas.append("O uso do armazenamento esta estavel ou em queda.")
+    elif status == "cheio":
+        linhas.append("ATENCAO CRITICA: o disco atingiu a capacidade configurada.")
+    else:
+        linhas.append("Previsao indisponivel por falta de dados.")
+
+    linhas.extend(["", "3. ALERTAS DO PERIODO"])
+    if not alertas:
+        linhas.append("Nenhum alerta de disco registrado no periodo.")
+    else:
+        for alerta in alertas:
+            linhas.append(
+                f"- {nomes.get(alerta['descricao'], alerta['descricao'])}: "
+                f"{int(alerta['quantidade'])} alerta(s) - {alerta['nivel']}."
+            )
+
+    linhas.extend([
+        "",
+        "4. ANALISE E RECOMENDACOES",
+        "- Acompanhar a ocupacao e o espaco livre para evitar indisponibilidade por falta de armazenamento.",
+        "- Investigar picos de latencia ou de utilizacao de I/O, que podem afetar a leitura e gravacao de dados.",
+        "- Se a previsao indicar esgotamento proximo, planejar limpeza, expansao ou redistribuicao do armazenamento.",
+        "- Interpretar taxas de transferencia e IOPS considerando o horario e a carga de trabalho do servidor.",
+    ])
+    return "\n".join(linhas)
+
+
+def enviar_relatorio_slack(webhook_url, texto):
+    if len(texto) > LIMITE_SLACK:
+        texto = texto[:LIMITE_SLACK] + "\n... (relatorio cortado)"
+    try:
+        pedido = urllib.request.Request(
+            webhook_url,
+            data=json.dumps({"text": f"```{texto}```"}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        urllib.request.urlopen(pedido, timeout=10).close()
+        return True
+    except Exception as erro:
+        print(f"[ERRO] Falha ao enviar relatorio de disco ao Slack: {erro}")
+        return False
+
+
+def gerar_e_enviar_relatorio_disco(
+    config_banco, id_servidor, webhook_url=None, minutos=5,
+    enviar=True, forcar=False, pasta="relatorios",
+):
+    agora, metricas, alertas, slack_ativo = buscar_dados_relatorio_disco(
+        config_banco, id_servidor, minutos
+    )
+    try:
+        previsao = buscar_previsao_disco(config_banco, id_servidor)
+    except Exception as erro:
+        print(f"[AVISO] Nao foi possivel incluir previsao no relatorio: {erro}")
+        previsao = {"status": "indisponivel"}
+
+    texto = formatar_relatorio_disco(
+        id_servidor, minutos, agora, metricas, alertas, previsao
+    )
+
+    os.makedirs(pasta, exist_ok=True)
+    arquivo = os.path.join(
+        pasta, f"relatorio_disco_servidor{id_servidor}_{agora:%Y%m%d_%H%M}.txt"
+    )
+    with open(arquivo, "w", encoding="utf-8") as saida:
+        saida.write(texto + "\n")
+    print(f"[OK] Relatorio de disco salvo em {arquivo}")
+
+    if not enviar:
+        return texto
+    if not slack_ativo and not forcar:
+        print("[AVISO] slack.status = 0 para este servidor; relatorio nao enviado (use forcar=True).")
+        return texto
+    if not webhook_url:
+        print("[AVISO] SLACK_WEBHOOK_URL ausente; relatorio nao enviado.")
+        return texto
+    if enviar_relatorio_slack(webhook_url, texto):
+        print("[OK] Relatorio de disco enviado ao Slack.")
+    return texto
+
+
+def _carregar_env(caminho):
+    variaveis = {}
+    with open(caminho, encoding="utf-8") as arquivo:
+        for linha in arquivo:
+            linha = linha.strip()
+            if not linha or linha.startswith("#") or "=" not in linha:
+                continue
+            chave, valor = linha.split("=", 1)
+            variaveis[chave.strip()] = valor.strip().strip("\"'")
+    return variaveis
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Relatorio das metricas de CPU")
+    parser.add_argument("--relatorio", action="store_true", help="gera o relatorio de CPU")
+    parser.add_argument("--minutos", type=int, default=5, help="periodo em minutos (padrao 5 min)")
+    parser.add_argument("--nao-enviar", action="store_true", help="nao envia ao Slack")
+    parser.add_argument("--forcar", action="store_true", help="envia mesmo com slack.status = 0")
+    parser.add_argument("--pasta", default="relatorios", help="pasta do .txt")
+    args = parser.parse_args()
+
+    if not args.relatorio:
+        parser.print_help()
+        raise SystemExit(0)
+
+    pasta_atual = os.path.dirname(os.path.abspath(__file__))
+    caminho_env = os.environ.get("ENV_PATH") or next(
+        (
+            c for c in (
+                os.path.join(pasta_atual, ".env.dev"),
+                os.path.abspath(os.path.join(pasta_atual, "..", "..", ".env.dev")),
+            )
+            if os.path.exists(c)
+        ),
+        os.path.join(pasta_atual, ".env.dev"),
+    )
+    env = _carregar_env(caminho_env)
+    config_banco = {
+        "host": env.get("DB_HOST"),
+        "user": env.get("DB_USER"),
+        "password": env.get("DB_PASSWORD"),
+        "database": env.get("DB_DATABASE"),
+        "port": int(env.get("DB_PORT", 3306)),
+        "connection_timeout": 10,
+    }
+    gerar_e_enviar_relatorio_disco(
+        config_banco,
+        int(env["ID_SERVIDOR"]),
+        env.get("SLACK_WEBHOOK_URL"),
+        minutos=args.minutos,
+        enviar=not args.nao_enviar,
+        forcar=args.forcar,
+        pasta=args.pasta,
+    )
