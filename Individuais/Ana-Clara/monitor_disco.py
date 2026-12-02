@@ -5,8 +5,11 @@ A coleta de capacidade usa psutil. Métricas de desempenho são calculadas a par
  médio por operação, e a utilização (%) usa contador de tempo ocupado quando o
  Windows fornece esse contador, caso contrário fica como estimativa baseada em IOPS.
 """
+import os
+import time
+import subprocess
+import re
 import argparse
-import os, time, subprocess, re
 import psutil
 import mysql.connector
 
