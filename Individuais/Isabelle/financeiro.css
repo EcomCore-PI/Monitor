@@ -721,3 +721,8 @@
 }
 
 .viabilidade-card .viabilidade-detalhes { margin-top: 3px; }
+
+.finops-alerta.normal { border-left-color: #34d399; }
+.finops-alerta.normal strong { color: #34d399; }
+.finops-alerta.atencao strong { color: #fbbf24; }
+.finops-alerta.critico strong { color: #fca5a5; }

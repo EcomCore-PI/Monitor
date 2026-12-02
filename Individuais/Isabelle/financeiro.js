@@ -507,6 +507,10 @@ function atualizarAlertas(dados) {
 
         item.className = 'finops-alerta';
 
+        if (alerta.nivel === 'NORMAL') {
+            item.classList.add('normal');
+        }
+
         if (alerta.nivel === 'ATENCAO') {
             item.classList.add('atencao');
         }
@@ -518,6 +522,7 @@ function atualizarAlertas(dados) {
         const titulo = document.createElement('strong');
 
         titulo.textContent = alerta.titulo;
+        item.title = alerta.mensagem;
 
         const mensagem = document.createElement('p');
 

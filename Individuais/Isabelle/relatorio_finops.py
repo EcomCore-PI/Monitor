@@ -278,6 +278,18 @@ def gerar_relatorio(dados):
         )
 
     linhas.append("")
+    cobertura = rightsizing["coberturaMonitoramento"]
+    economia = rightsizing["classificacaoEconomia"]
+    linhas.append("DISCRETIZACAO FINANCEIRA")
+    linhas.append("Cobertura estimada: " + formatar_percentual(cobertura["percentual"]))
+    linhas.append("Nivel de cobertura: " + cobertura["nivel"])
+    linhas.append("Classificacao da economia: " + economia["classificacao"])
+    linhas.append("Nivel da economia: " + economia["nivel"])
+    linhas.append("Faixas de cobertura: critico abaixo de 50%; atencao de 50% a menos de 90%; normal a partir de 90%.")
+    linhas.append("Faixas de economia: sem vantagem ate 0%; baixa acima de 0% e abaixo de 5%; relevante a partir de 5%.")
+    linhas.append("Cobertura nominal: capturas CPU x 15 segundos / 30 dias, limitada a 100%. Nao mede disponibilidade.")
+    linhas.append("Limites propostos pela EcomCore, nao oficiais da AWS.")
+    linhas.append("")
     linhas.append("5. ALERTAS FINANCEIROS")
     linhas.append("-" * 60)
 

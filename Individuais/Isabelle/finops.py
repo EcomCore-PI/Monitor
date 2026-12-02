@@ -262,6 +262,29 @@ def classificar_memoria(demanda_p95, demanda_maxima, capacidade):
     }
 
 
+def classificar_economia(percentual):
+    if percentual is None:
+        return {"nivel": "ATENCAO", "classificacao": "Economia indisponivel"}
+    if percentual <= 0:
+        return {"nivel": "CRITICO", "classificacao": "Sem vantagem financeira"}
+    if percentual < 5:
+        return {"nivel": "ATENCAO", "classificacao": "Baixa economia"}
+    return {"nivel": "NORMAL", "classificacao": "Economia potencial relevante"}
+
+
+def classificar_cobertura(segundos):
+    total = 30 * 24 * 3600
+    percentual = min(100, max(0, segundos / total * 100))
+    if percentual < 50:
+        nivel = "CRITICO"
+    elif percentual < 90:
+        nivel = "ATENCAO"
+    else:
+        nivel = "NORMAL"
+    return {"nivel": nivel, "percentual": round(percentual, 2),
+            "segundosAmostrados": segundos, "segundosPeriodo": total}
+
+
 def analisar_rightsizing(config_banco, id_servidor):
     if id_servidor != 5:
         raise ValueError(
@@ -280,7 +303,9 @@ def analisar_rightsizing(config_banco, id_servidor):
     if cpu["quantidade"] == 0 or ram["quantidade"] == 0:
         return {
             "status": "dados_insuficientes",
-            "economiaPotencialMensal": None
+            "economiaPotencialMensal": None,
+            "classificacaoEconomia": classificar_economia(None),
+            "coberturaMonitoramento": classificar_cobertura(cpu["quantidade"] * INTERVALO_CAPTURA)
         }
 
     demanda_media = RAM_ATUAL * ram["media"] / 100
@@ -355,6 +380,8 @@ def analisar_rightsizing(config_banco, id_servidor):
         "capacidadeAlternativaRAM": RAM_ALTERNATIVA,
         "viabilidadeMemoria": classificar_memoria(demanda_p95, demanda_maxima, RAM_ALTERNATIVA),
         "tempoAmostradoSegundos": tempo_amostrado,
+        "classificacaoEconomia": classificar_economia(percentual_economia),
+        "coberturaMonitoramento": classificar_cobertura(tempo_amostrado),
         "custoAtual": round(custo_atual, 2),
         "custoAlternativo": round(custo_alternativo, 2),
         "economiaPotencialMensal": economia_potencial,
@@ -593,6 +620,20 @@ def calcular_custos_componentes(grupos):
 
 def gerar_alertas(rightsizing):
     alertas = []
+    cobertura = rightsizing["coberturaMonitoramento"]
+    alertas.append({
+        "nivel": cobertura["nivel"],
+        "titulo": f"Cobertura estimada: {cobertura['percentual']:.2f}%",
+        "mensagem": "Amostragem nominal de CPU nos ultimos 30 dias. Nao comprova disponibilidade nem representatividade da carga."
+    })
+    economia = rightsizing["classificacaoEconomia"]
+    percentual = rightsizing.get("percentualEconomia")
+    if percentual is not None:
+        alertas.append({
+            "nivel": economia["nivel"],
+            "titulo": f"{economia['classificacao']}: {percentual:.2f}%",
+            "mensagem": "Comparacao teorica de tarifas; nao constitui aprovacao de migracao."
+        })
 
     if rightsizing["status"] == "dados_insuficientes":
         alertas.append({
@@ -617,10 +658,10 @@ def gerar_alertas(rightsizing):
         })
 
     memoria = rightsizing["viabilidadeMemoria"]
-    if memoria["nivel"] != "NORMAL" and rightsizing["status"] != "capacidade_insuficiente":
+    if rightsizing["status"] != "capacidade_insuficiente":
         alertas.append({
             "nivel": memoria["nivel"],
-            "titulo": "Ocupacao estimada de RAM",
+            "titulo": f"RAM alternativa: {memoria['ocupacaoPercentual']:.2f}% ({memoria['nivel']})",
             "mensagem": f"P95 ocupa {memoria['ocupacaoPercentual']:.2f}% da capacidade nominal alternativa."
         })
 
@@ -643,16 +684,6 @@ def gerar_alertas(rightsizing):
                 "tarifas configuradas manualmente."
             )
         })
-
-    alertas.append({
-        "nivel": "INFORMATIVO",
-        "titulo": "Historico de monitoramento",
-        "mensagem": (
-            "A analise utiliza as capturas disponiveis "
-            "dos ultimos 30 dias. O periodo pode "
-            "conter interrupcoes de coleta."
-        )
-    })
 
     return alertas
 
