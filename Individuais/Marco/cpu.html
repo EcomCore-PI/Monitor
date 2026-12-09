@@ -50,9 +50,15 @@
     </aside>
 
     <main class="main-content">
-        <header class="header">
-            <h2 id="tituloServidorCpu">Monitoramento de CPU · Servidor 6</h2>
-            <p>Visão detalhada do processador, capacidade livre e tempos de execução</p>
+        <header class="header" style="display: flex; justify-content: space-between; align-items: center; gap: 16px; flex-wrap: wrap;">
+            <div>
+                <h2 id="tituloServidorCpu">Monitoramento de CPU · Servidor 6</h2>
+                <p>Visão detalhada do processador, capacidade livre e tempos de execução</p>
+            </div>
+            <button type="button" onclick="abrirModalLimitesCpu()"
+                style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 8px 14px; border-radius: 8px; font-size: 0.85rem; font-weight: 500; cursor: pointer;">
+                ⚙ Configurar Limites
+            </button>
         </header>
 
         <section class="kpi-grid" aria-label="Indicadores de CPU">
@@ -138,6 +144,22 @@
                 </div>
             </aside>
         </div>
+
+        <dialog id="modalLimitesCpu" style="background: #1e293b; color: #f8fafc; border: 1px solid #334155; border-radius: 12px; padding: 24px; width: min(560px, 92vw); margin: auto;">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+                <div>
+                    <h3 style="margin: 0; font-size: 1.05rem;">Configurar Limites de Alerta (CPU)</h3>
+                    <p style="margin: 4px 0 0; font-size: 0.82rem; color: #94a3b8;">
+                        Defina os valores de corte para disparo de alertas no painel e no Slack
+                    </p>
+                </div>
+                <button type="button" onclick="fecharModalLimitesCpu()" style="background: none; border: none; color: #94a3b8; font-size: 1.2rem; cursor: pointer;">✕</button>
+            </div>
+
+            <div id="listaLimitesCpu" style="display: flex; flex-direction: column; gap: 12px; max-height: 360px; overflow-y: auto; padding-right: 4px;">
+                <p style="color: #94a3b8; font-size: 0.85rem;">Carregando métricas...</p>
+            </div>
+        </dialog>
     </main>
     <script src="/config.js"></script>
     <script src="cpu.js"></script>

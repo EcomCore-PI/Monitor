@@ -956,6 +956,96 @@ def buscar_kpis(id_servidor=ID_SERVIDOR):
         conexao.close()
 
 
+def buscar_limites_servidor(id_servidor, recurso=None):
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor(dictionary=True)
+        cursor.execute(
+            """
+            SELECT
+                m.id AS id_metrica,
+                et.id AS id_especificacao,
+                tc.nome AS tipo_componente,
+                COALESCE(NULLIF(c.descricao, ''), tc.nome) AS nome_metrica,
+                COALESCE(tc.unidade_medida, '%') AS unidade,
+                m.limite_atencao,
+                m.limite_critico
+            FROM especificacao_tecnica et
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+            JOIN metrica m ON m.id = et.fk_metrica
+            WHERE et.fk_servidor = %s
+              AND et.ativo = 1
+              AND (
+                  %s IS NULL
+                  OR %s = ''
+                  OR tc.nome LIKE %s
+                  OR (%s = 'CPU' AND (
+                      tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                      OR c.descricao LIKE 'cpu_%%'
+                  ))
+              )
+            ORDER BY et.id ASC
+            """,
+            (
+                id_servidor,
+                recurso,
+                recurso,
+                f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                recurso,
+            ),
+        )
+        linhas = cursor.fetchall()
+        for linha in linhas:
+            linha["limite_atencao"] = float(linha["limite_atencao"])
+            linha["limite_critico"] = float(linha["limite_critico"])
+        return {"limites": linhas}
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
+def atualizar_limite_metrica(id_metrica, limite_atencao, limite_critico):
+    atencao = float(limite_atencao)
+    critico = float(limite_critico)
+
+    if atencao < 0 or critico <= 0:
+        raise ValueError("Os limites devem ser valores positivos.")
+    if atencao >= critico:
+        raise ValueError("O limite de atenção deve ser menor que o limite crítico.")
+
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor()
+        cursor.execute(
+            """
+            UPDATE metrica
+            SET limite_atencao = %s, limite_critico = %s
+            WHERE id = %s
+            """,
+            (atencao, critico, id_metrica),
+        )
+        if cursor.rowcount == 0:
+            raise ValueError(f"Métrica #{id_metrica} não encontrada.")
+        conexao.commit()
+        return {
+            "id_metrica": id_metrica,
+            "limite_atencao": atencao,
+            "limite_critico": critico,
+            "status": "atualizado",
+        }
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
 def criar_alerta_manual(id_servidor, nivel="ATENCAO", recurso="CPU"):
     conexao = mysql.connector.connect(**CONFIG_BANCO)
     cursor = None
@@ -1163,6 +1253,21 @@ class Servidor(SimpleHTTPRequestHandler):
 
     def do_PUT(self):
         rota = urlparse(self.path).path.rstrip("/")
+        if rota.startswith("/metricas/limites/"):
+            try:
+                id_metrica = int(rota.split("/")[-1])
+                dados = self._ler_json_corpo()
+                resultado = atualizar_limite_metrica(
+                    id_metrica,
+                    dados["limite_atencao"],
+                    dados["limite_critico"],
+                )
+                self.responder_json(resultado, 200)
+            except Exception as erro:
+                print(f"[ERRO] Atualizar limite da métrica falhou: {erro}")
+                self.responder_json({"erro": str(erro)}, 400)
+            return
+
         if rota.startswith("/api-alertas/"):
             try:
                 id_alerta = int(rota.split("/")[-1])
@@ -1309,6 +1414,18 @@ class Servidor(SimpleHTTPRequestHandler):
                 print(f"[ERRO] Consulta de alertas falhou: {erro}")
                 self.responder_json(
                     {"erro": "Não foi possível consultar alertas no banco."},
+                    503,
+                )
+            return
+
+        if caminho == "/metricas/limites":
+            try:
+                recurso = parse_qs(url.query).get("recurso", [None])[0]
+                self.responder_json(buscar_limites_servidor(id_servidor, recurso))
+            except Exception as erro:
+                print(f"[ERRO] Consulta de limites falhou: {erro}")
+                self.responder_json(
+                    {"erro": "Não foi possível consultar limites no banco."},
                     503,
                 )
             return

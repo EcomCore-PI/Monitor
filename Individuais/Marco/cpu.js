@@ -12,6 +12,8 @@ const COR_VERMELHO = '#ef4444';
 
 let graficoTotal = null;
 let graficoNucleos = null;
+let limiteAtencaoCpu = 70;
+let limiteCriticoCpu = 90;
 
 const horariosHistorico = [];
 const historicoUser = [];
@@ -79,7 +81,7 @@ function inicializarGraficos() {
           pointRadius: 1.5
         },
         {
-          label: 'Atenção (70%)',
+          label: `Atenção (${limiteAtencaoCpu}%)`,
           data: [],
           borderColor: COR_AMBAR,
           borderDash: [6, 4],
@@ -190,10 +192,10 @@ function atualizarInterfaceCpu(dados) {
   }
 
   const statusEl = document.getElementById('kpiCpuStatus');
-  if (usoTotal >= 90) {
+  if (usoTotal >= limiteCriticoCpu) {
     statusEl.textContent = `Nível: Crítico · Livre: ${cpuLivre.toFixed(1)}%`;
     statusEl.style.color = '#fca5a5';
-  } else if (usoTotal >= 70) {
+  } else if (usoTotal >= limiteAtencaoCpu) {
     statusEl.textContent = `Nível: Atenção · Livre: ${cpuLivre.toFixed(1)}%`;
     statusEl.style.color = '#fcd34d';
   } else {
@@ -227,14 +229,15 @@ function atualizarInterfaceCpu(dados) {
   graficoTotal.data.datasets[1].data = historicoSystem;
   graficoTotal.data.datasets[2].data = historicoIowait;
   graficoTotal.data.datasets[3].data = historicoSteal;
-  graficoTotal.data.datasets[4].data = horariosHistorico.map(() => 70);
+  graficoTotal.data.datasets[4].label = `Atenção (${limiteAtencaoCpu}%)`;
+  graficoTotal.data.datasets[4].data = horariosHistorico.map(() => limiteAtencaoCpu);
   graficoTotal.update();
 
   // Atualiza Gráfico de Barras (Uso por Núcleo)
   graficoNucleos.data.labels = nucleos.map((_, idx) => `Núcleo ${idx}`);
   graficoNucleos.data.datasets[0].data = nucleos;
   graficoNucleos.data.datasets[0].backgroundColor = nucleos.map(v =>
-    v > 90 ? COR_VERMELHO : (v > 70 ? COR_AMBAR : COR_AZUL)
+    v > limiteCriticoCpu ? COR_VERMELHO : (v > limiteAtencaoCpu ? COR_AMBAR : COR_AZUL)
   );
   graficoNucleos.update();
 
@@ -325,13 +328,151 @@ async function buscarAlertasCpu() {
   }
 }
 
+// ---------------------------------------------------------------------------
+// CRUD (READ / UPDATE) da tabela metrica — Configuração de limites pelo cliente
+// ---------------------------------------------------------------------------
+function aplicarLimitesCpuNoGrafico(limites) {
+  const metricaPrincipal = limites.find(item => item.tipo_componente === 'CPU');
+  if (!metricaPrincipal) return;
+
+  limiteAtencaoCpu = Number(metricaPrincipal.limite_atencao);
+  limiteCriticoCpu = Number(metricaPrincipal.limite_critico);
+
+  if (graficoTotal && graficoTotal.data.datasets[4]) {
+    graficoTotal.data.datasets[4].label = `Atenção (${limiteAtencaoCpu}%)`;
+    graficoTotal.data.datasets[4].data = horariosHistorico.map(() => limiteAtencaoCpu);
+    graficoTotal.update();
+  }
+}
+
+async function sincronizarLimitesCpu() {
+  try {
+    const query = obterQueryServidor();
+    const baseUrl = typeof API_URL !== 'undefined' ? API_URL : '';
+    const resp = await fetch(`${baseUrl}/metricas/limites${query}&recurso=CPU`, { cache: 'no-store' });
+    if (!resp.ok) return [];
+    const dados = await resp.json();
+    const limites = Array.isArray(dados.limites) ? dados.limites : [];
+    aplicarLimitesCpuNoGrafico(limites);
+    return limites;
+  } catch (erro) {
+    console.error('Erro ao sincronizar limites de CPU:', erro);
+    return [];
+  }
+}
+
+async function carregarLimitesCpu() {
+  const container = document.getElementById('listaLimitesCpu');
+  if (!container) return;
+
+  try {
+    const query = obterQueryServidor();
+    const baseUrl = typeof API_URL !== 'undefined' ? API_URL : '';
+    const resp = await fetch(`${baseUrl}/metricas/limites${query}&recurso=CPU`, { cache: 'no-store' });
+    const dados = await resp.json();
+
+    if (!resp.ok) {
+      throw new Error(dados.erro || `HTTP ${resp.status}`);
+    }
+
+    const limites = Array.isArray(dados.limites) ? dados.limites : [];
+    aplicarLimitesCpuNoGrafico(limites);
+
+    if (!limites.length) {
+      container.innerHTML = '<p style="color: #94a3b8; font-size: 0.85rem;">Nenhuma métrica ativa encontrada para este servidor.</p>';
+      return;
+    }
+
+    container.innerHTML = limites.map((item) => `
+      <form onsubmit="salvarLimiteMetrica(event, ${item.id_metrica})"
+          style="background: #0f172a; border: 1px solid #334155; border-radius: 10px; padding: 14px; display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 10px; align-items: end;">
+          <div>
+              <div style="font-size: 0.88rem; font-weight: 600; color: #f8fafc;">${item.nome_metrica}</div>
+              <div style="font-size: 0.75rem; color: #64748b;">Métrica #${item.id_metrica} (${item.unidade})</div>
+          </div>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: #facc15;">
+              Atenção (${item.unidade})
+              <input type="number" step="0.1" min="0" name="atencao" value="${item.limite_atencao}" required
+                  style="background: #1e293b; color: #f8fafc; border: 1px solid #475569; padding: 6px 8px; border-radius: 6px; width: 100%;">
+          </label>
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 0.75rem; color: #f87171;">
+              Crítico (${item.unidade})
+              <input type="number" step="0.1" min="0.1" name="critico" value="${item.limite_critico}" required
+                  style="background: #1e293b; color: #f8fafc; border: 1px solid #475569; padding: 6px 8px; border-radius: 6px; width: 100%;">
+          </label>
+          <button type="submit"
+              style="background: #0284c7; color: #fff; border: none; padding: 7px 12px; border-radius: 6px; font-size: 0.8rem; font-weight: 500; cursor: pointer;">
+              Salvar
+          </button>
+      </form>
+    `).join('');
+  } catch (erro) {
+    container.innerHTML = `<p style="color: #fca5a5; font-size: 0.85rem;">Erro ao carregar limites: ${erro.message}</p>`;
+  }
+}
+
+async function salvarLimiteMetrica(event, idMetrica) {
+  event.preventDefault();
+  const form = event.target;
+  const btn = form.querySelector("button[type='submit']");
+  const limiteAtencao = parseFloat(form.atencao.value);
+  const limiteCritico = parseFloat(form.critico.value);
+
+  const textoOriginal = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Salvando...';
+
+  try {
+    const baseUrl = typeof API_URL !== 'undefined' ? API_URL : '';
+    const resp = await fetch(`${baseUrl}/metricas/limites/${idMetrica}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        limite_atencao: limiteAtencao,
+        limite_critico: limiteCritico
+      })
+    });
+
+    const dados = await resp.json();
+    if (!resp.ok) {
+      alert(dados.erro || 'Não foi possível atualizar os limites.');
+      return;
+    }
+
+    await sincronizarLimitesCpu();
+    await buscarMetricasCpu();
+
+    btn.style.background = '#16a34a';
+    btn.textContent = 'Salvo!';
+    setTimeout(() => {
+      btn.style.background = '#0284c7';
+      btn.textContent = textoOriginal;
+    }, 1500);
+  } catch (erro) {
+    alert('Erro de comunicação ao atualizar métrica.');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function abrirModalLimitesCpu() {
+  carregarLimitesCpu();
+  document.getElementById('modalLimitesCpu').showModal();
+}
+
+function fecharModalLimitesCpu() {
+  document.getElementById('modalLimitesCpu').close();
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   const idAtual = new URLSearchParams(window.location.search).get('servidor') || window.CONFIG_SERVIDOR?.id || 6;
   const titulo = document.getElementById('tituloServidorCpu');
   if (titulo) titulo.textContent = `Monitoramento de CPU · Servidor ${idAtual}`;
 
   inicializarGraficos();
-  buscarMetricasCpu();
+  sincronizarLimitesCpu().then(() => {
+    buscarMetricasCpu();
+  });
   buscarAlertasCpu();
   setInterval(() => {
     buscarMetricasCpu();
