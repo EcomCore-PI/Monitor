@@ -118,7 +118,11 @@
                         <h3 id="alerts-rede-title">Alertas recentes</h3>
                         <p>Eventos de conexão detectados nesta sessão</p>
                     </div>
-                    <span class="alerts-count" id="contadorAlertas">0</span>
+                    <div style="display: flex; gap: 8px; align-items: center;">
+                        <button type="button" onclick="registrarAlertaManual()" style="background: rgba(56, 189, 248, 0.15); border: 1px solid #38bdf8; color: #38bdf8; padding: 3px 10px; border-radius: 6px; font-size: 0.78rem; cursor: pointer;">+ Teste</button>
+                        <button type="button" onclick="limparAlertasDashboard()" style="background: rgba(239, 68, 68, 0.15); border: 1px solid #ef4444; color: #fca5a5; padding: 3px 10px; border-radius: 6px; font-size: 0.78rem; cursor: pointer;">Limpar</button>
+                        <span class="alerts-count" id="contadorAlertas">0</span>
+                    </div>
                 </header>
                 <div class="alerts-table-wrapper table-spaced">
                     <table class="alerts-table">
@@ -156,6 +160,7 @@
     </script>
     <script src="../../config.js"></script>
     <script src="rede.js"></script>
+    <script src="../../gerenciar-alertas.js"></script>
 </body>
 
 </html>
