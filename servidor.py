@@ -842,57 +842,6 @@ def buscar_alertas(id_servidor=ID_SERVIDOR, recurso=None):
 
         linhas = cursor.fetchall()
 
-        # Fallback: se nenhum registro foi gravado na tabela 'alerta' para este servidor,
-        # busca capturas recentes que ultrapassaram os limites configurados em 'metrica'
-    #     if not linhas:
-    #         cursor.execute(
-    #             """
-    #             SELECT
-    #                 cap.id,
-    #                 CASE
-    #                     WHEN m.limite_critico > 0 AND cap.valor >= m.limite_critico THEN 'CRITICO'
-    #                     ELSE 'ATENCAO'
-    #                 END AS nivel,
-    #                 cap.horario AS data,
-    #                 cap.valor,
-    #                 cap.horario AS horario_captura,
-    #                 COALESCE(NULLIF(c.descricao, ''), tc.nome) AS recurso,
-    #                 tc.unidade_medida,
-    #                 m.limite_atencao,
-    #                 m.limite_critico
-    #             FROM captura cap
-    #             JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
-    #             JOIN componente c ON c.id = et.fk_componente
-    #             JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
-    #             JOIN metrica m ON m.id = et.fk_metrica
-    #             WHERE et.fk_servidor = %s
-    #               AND et.ativo = 1
-    #               AND cap.horario >= NOW() - INTERVAL 24 HOUR
-    #               AND (
-    #                   (m.limite_critico > 0 AND cap.valor >= m.limite_critico)
-    #                   OR (m.limite_atencao > 0 AND cap.valor >= m.limite_atencao)
-    #               )
-    #               AND (
-    #                   %s IS NULL
-    #                   OR tc.nome LIKE %s
-    #                   OR (%s = 'CPU' AND (
-    #                       tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
-    #                       OR c.descricao LIKE 'cpu_%%'
-    #                   ))
-    #               )
-    #             ORDER BY cap.horario DESC, cap.id DESC
-    #             LIMIT %s
-    #             """,
-    #             (
-    #                 id_servidor,
-    #                 recurso,
-    #                 f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
-    #                 recurso,
-    #                 LIMITE_ALERTAS,
-    #             ),
-    #         )
-    #         linhas = cursor.fetchall()
-
         alertas = []
         for linha in linhas:
             limite = (
@@ -1007,6 +956,151 @@ def buscar_kpis(id_servidor=ID_SERVIDOR):
         conexao.close()
 
 
+def criar_alerta_manual(id_servidor, nivel="ATENCAO", recurso="CPU"):
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor(dictionary=True)
+        filtro_recurso = recurso or "CPU"
+        cursor.execute(
+            """
+            SELECT cap.id
+            FROM captura cap
+            JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+            WHERE et.fk_servidor = %s
+              AND (
+                  tc.nome LIKE %s
+                  OR (%s = 'CPU' AND (
+                      tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                      OR c.descricao LIKE 'cpu_%%'
+                  ))
+              )
+            ORDER BY cap.horario DESC, cap.id DESC
+            LIMIT 1
+            """,
+            (
+                id_servidor,
+                f"{filtro_recurso}%" if filtro_recurso in ("Rede", "CPU") else filtro_recurso,
+                filtro_recurso,
+            ),
+        )
+        captura = cursor.fetchone()
+        if captura is None:
+            cursor.execute(
+                """
+                SELECT cap.id
+                FROM captura cap
+                JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+                WHERE et.fk_servidor = %s
+                ORDER BY cap.horario DESC, cap.id DESC
+                LIMIT 1
+                """,
+                (id_servidor,),
+            )
+            captura = cursor.fetchone()
+
+        if captura is None:
+            raise ValueError(f"Nenhuma captura encontrada para o servidor {id_servidor}.")
+
+        cursor.execute(
+            "INSERT INTO alerta (fk_captura, nivel, data) VALUES (%s, %s, NOW())",
+            (captura["id"], str(nivel).upper()),
+        )
+        alerta_id = cursor.lastrowid
+        conexao.commit()
+        return {"id": alerta_id, "status": "criado"}
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
+def limpar_alertas_servidor(id_servidor, recurso=None):
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor()
+        cursor.execute(
+            """
+            DELETE a FROM alerta a
+            JOIN captura cap ON cap.id = a.fk_captura
+            JOIN especificacao_tecnica et ON et.id = cap.fk_especificacao_tecnica
+            JOIN componente c ON c.id = et.fk_componente
+            JOIN tipo_componente tc ON tc.id = c.fk_tipo_componente
+            WHERE et.fk_servidor = %s
+              AND (
+                  %s IS NULL
+                  OR %s = ''
+                  OR tc.nome LIKE %s
+                  OR (%s = 'CPU' AND (
+                      tc.nome IN ('load_1min', 'agente_cpu_percent', 'ctx_switches_seg')
+                      OR c.descricao LIKE 'cpu_%%'
+                  ))
+              )
+            """,
+            (
+                id_servidor,
+                recurso,
+                recurso,
+                f"{recurso}%" if recurso in ("Rede", "CPU") else recurso,
+                recurso,
+            ),
+        )
+        removidos = cursor.rowcount
+        conexao.commit()
+        return {"removidos": removidos}
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
+def excluir_alerta_por_id(id_alerta):
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor()
+        cursor.execute("DELETE FROM alerta WHERE id = %s", (id_alerta,))
+        removidos = cursor.rowcount
+        conexao.commit()
+        return {"removidos": removidos}
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
+def atualizar_nivel_alerta(id_alerta, novo_nivel):
+    conexao = mysql.connector.connect(**CONFIG_BANCO)
+    cursor = None
+    try:
+        cursor = conexao.cursor()
+        cursor.execute(
+            "UPDATE alerta SET nivel = %s WHERE id = %s",
+            (str(novo_nivel).upper(), id_alerta),
+        )
+        conexao.commit()
+        return {"id": id_alerta, "nivel": str(novo_nivel).upper()}
+    except Exception:
+        conexao.rollback()
+        raise
+    finally:
+        if cursor is not None:
+            cursor.close()
+        conexao.close()
+
+
 class Servidor(SimpleHTTPRequestHandler):
     def responder_json(self, dados, codigo=200):
         resposta = json.dumps(dados, ensure_ascii=False).encode("utf-8")
@@ -1017,9 +1111,31 @@ class Servidor(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(resposta)
 
+    def _ler_json_corpo(self):
+        tamanho = int(self.headers.get("Content-Length", 0))
+        if tamanho <= 0:
+            return {}
+        bruto = self.rfile.read(tamanho).decode("utf-8")
+        return json.loads(bruto) if bruto else {}
+
     def do_POST(self):
         url = urlparse(self.path)
-        if url.path != "/finops/relatorio":
+        rota = url.path.rstrip("/")
+
+        if rota == "/api-alertas":
+            try:
+                dados = self._ler_json_corpo()
+                id_srv = int(dados.get("idServidor") or ID_SERVIDOR)
+                nivel = dados.get("nivel") or "ATENCAO"
+                recurso = dados.get("recurso") or "CPU"
+                resultado = criar_alerta_manual(id_srv, nivel, recurso)
+                self.responder_json(resultado, 201)
+            except Exception as erro:
+                print(f"[ERRO] Criar alerta manual falhou: {erro}")
+                self.responder_json({"erro": str(erro)}, 400)
+            return
+
+        if rota != "/finops/relatorio":
             self.responder_json({"erro": "Rota nao encontrada."}, 404)
             return
         if os.environ.get("FINOPS_HOMOLOGACAO") != "true":
@@ -1044,6 +1160,49 @@ class Servidor(SimpleHTTPRequestHandler):
         except Exception as erro:
             print("[ERRO] Relatorio FinOps:", type(erro).__name__)
             self.responder_json({"erro": "Nao foi possivel gerar o relatorio."}, 503)
+
+    def do_PUT(self):
+        rota = urlparse(self.path).path.rstrip("/")
+        if rota.startswith("/api-alertas/"):
+            try:
+                id_alerta = int(rota.split("/")[-1])
+                dados = self._ler_json_corpo()
+                novo_nivel = dados.get("nivel", "ATENCAO")
+                resultado = atualizar_nivel_alerta(id_alerta, novo_nivel)
+                self.responder_json(resultado, 200)
+            except Exception as erro:
+                print(f"[ERRO] Atualizar nivel do alerta falhou: {erro}")
+                self.responder_json({"erro": str(erro)}, 400)
+            return
+        self.responder_json({"erro": "Rota PUT nao encontrada."}, 404)
+
+    def do_DELETE(self):
+        url = urlparse(self.path)
+        rota = url.path.rstrip("/")
+        params = parse_qs(url.query)
+
+        if rota.startswith("/api-alertas/servidor/"):
+            try:
+                id_srv = int(rota.split("/")[-1])
+                recurso = params.get("recurso", [None])[0]
+                resultado = limpar_alertas_servidor(id_srv, recurso)
+                self.responder_json(resultado, 200)
+            except Exception as erro:
+                print(f"[ERRO] Limpar alertas do servidor falhou: {erro}")
+                self.responder_json({"erro": str(erro)}, 400)
+            return
+
+        if rota.startswith("/api-alertas/"):
+            try:
+                id_alerta = int(rota.split("/")[-1])
+                resultado = excluir_alerta_por_id(id_alerta)
+                self.responder_json(resultado, 200)
+            except Exception as erro:
+                print(f"[ERRO] Excluir alerta por ID falhou: {erro}")
+                self.responder_json({"erro": str(erro)}, 400)
+            return
+
+        self.responder_json({"erro": "Rota DELETE nao encontrada."}, 404)
 
     def do_GET(self):
         url = urlparse(self.path)
@@ -1198,6 +1357,7 @@ class Servidor(SimpleHTTPRequestHandler):
                     {"erro": "Não foi possível consultar os processos."},
                     503
                 )
+            return
 
         if caminho == "/metricas/memoria/pressao":
             try:
