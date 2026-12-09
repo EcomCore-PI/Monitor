@@ -1,5 +1,5 @@
 (function () {
-    const NODE_API_BASE = `http://${window.location.hostname}:3333/api-alertas`;
+    const NODE_API_BASE = "/api-alertas";
 
     function detectarContexto() {
         const params = new URLSearchParams(window.location.search);
