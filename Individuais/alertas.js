@@ -63,6 +63,7 @@
         }
     }
 
+    window.atualizarAlertasIndividuais = atualizar;
     atualizar();
     setInterval(atualizar, 5000);
 })();

@@ -14,24 +14,37 @@
         return { idServidor: Number(servidorUrl) || 6, recurso: "" };
     }
 
-    
-    function atualizarTela() {
+    function atualizarTela(limpou = false) {
+        if (typeof buscarAlertasCpu === "function") {
+            buscarAlertasCpu();
+            return;
+        }
+        if (typeof window.atualizarAlertasIndividuais === "function") {
+            window.atualizarAlertasIndividuais();
+            return;
+        }
         if (typeof carregarDados === "function") {
             carregarDados();
-        } else if (typeof atualizarTudo === "function") {
+            return;
+        }
+        if (typeof atualizarTudo === "function") {
             atualizarTudo();
-        } else if (typeof carregarAlertas === "function") {
+            return;
+        }
+        if (typeof carregarAlertas === "function") {
             carregarAlertas();
-        } else {
-            const tbody = document.getElementById("alerts-body")
-                || document.getElementById("tabelaAlertas")
-                || document.getElementById("recentAlerts")
-                || document.getElementById("tabelaAlertasCpu")
-                || document.getElementById("tabelaAlertasRede");
-            if (tbody) {
-                const cols = tbody.id === "alerts-body" ? 5 : 3;
-                tbody.innerHTML = `<tr><td colspan="${cols}" class="alerts-empty">Nenhum alerta recente</td></tr>`;
-            }
+            return;
+        }
+
+        const tbody = document.getElementById("alerts-body")
+            || document.getElementById("tabelaAlertas")
+            || document.getElementById("recentAlerts")
+            || document.getElementById("tabelaAlertasCpu")
+            || document.getElementById("tabelaAlertasRede");
+
+        if (tbody && limpou) {
+            const cols = tbody.id === "alerts-body" ? 5 : 3;
+            tbody.innerHTML = `<tr><td colspan="${cols}" class="alerts-empty">Nenhum alerta recente</td></tr>`;
             const contador = document.getElementById("alerts-count")
                 || document.getElementById("contadorAlertas")
                 || document.getElementById("alertCount");
@@ -58,7 +71,11 @@
                 throw new Error(`HTTP ${resp.status}`);
             }
 
-            atualizarTela();
+            if (typeof window.limparAlertasLocaisRede === "function") {
+                window.limparAlertasLocaisRede();
+            }
+
+            atualizarTela(true);
         } catch (erro) {
             console.error("Erro ao limpar alertas:", erro);
             alert("Não foi possível limpar os alertas. Verifique se o servidor Node.js (porta 3333) está ativo.");
@@ -83,7 +100,11 @@
                 throw new Error(`HTTP ${resp.status}`);
             }
 
-            atualizarTela();
+            if (typeof window.adicionarAlertaLocalRede === "function") {
+                window.adicionarAlertaLocalRede("ATENCAO", "Alerta manual de teste", "Manual");
+            }
+
+            atualizarTela(false);
         } catch (erro) {
             console.error("Erro ao registrar alerta de teste:", erro);
             alert("Não foi possível registrar o alerta de teste. Verifique se o Node.js (porta 3333) está ativo.");
@@ -102,7 +123,7 @@
                 throw new Error(`HTTP ${resp.status}`);
             }
 
-            atualizarTela();
+            atualizarTela(false);
         } catch (erro) {
             console.error("Erro ao atualizar alerta:", erro);
         }
@@ -118,7 +139,7 @@
                 throw new Error(`HTTP ${resp.status}`);
             }
 
-            atualizarTela();
+            atualizarTela(false);
         } catch (erro) {
             console.error("Erro ao excluir alerta:", erro);
         }
